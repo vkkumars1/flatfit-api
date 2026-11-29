@@ -6,6 +6,7 @@ import { supabase, ALLOWED_MIME, MAX_UPLOAD_BYTES } from '../lib/supabase.js';
 import { env } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from '../lib/errors.js';
+import { logger } from '../lib/logger.js';
 
 export async function getMe(req: Request, res: Response, next: NextFunction) {
   try {
@@ -77,8 +78,16 @@ export async function postUploadUrl(req: Request, res: Response, next: NextFunct
     const ext = fileType.split('/')[1] ?? 'bin';
     const bucket = purpose === 'selfie' ? env.SUPABASE_PRIVATE_BUCKET : env.SUPABASE_BUCKET;
     const path = `${purpose}/${u.id}/${randomUUID()}.${ext}`;
-    const { data, error } = await supabase().storage.from(bucket).createSignedUploadUrl(path);
-    if (error || !data) throw BadRequest('Failed to create upload url');
+    let { data, error } = await supabase().storage.from(bucket).createSignedUploadUrl(path);
+    // why: fresh Supabase projects have no buckets; create on first upload instead of failing forever.
+    if (error && /not found/i.test(error.message)) {
+      await supabase().storage.createBucket(bucket, { public: purpose !== 'selfie', fileSizeLimit: MAX_UPLOAD_BYTES, allowedMimeTypes: ALLOWED_MIME });
+      ({ data, error } = await supabase().storage.from(bucket).createSignedUploadUrl(path));
+    }
+    if (error || !data) {
+      logger.error({ bucket, err: error?.message }, 'createSignedUploadUrl failed');
+      throw BadRequest('Failed to create upload url');
+    }
     const publicUrl = purpose === 'selfie' ? '' : supabase().storage.from(bucket).getPublicUrl(path).data.publicUrl;
     res.json({ uploadUrl: data.signedUrl, path, publicUrl });
   } catch (e) { next(e); }
