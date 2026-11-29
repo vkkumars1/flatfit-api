@@ -14,6 +14,12 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(err.status).json({ error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } });
     return;
   }
+  // why: FK violation / missing record = client referenced an id that doesn't exist, not a server fault.
+  const prismaCode = (err as { code?: string })?.code;
+  if (prismaCode === 'P2003' || prismaCode === 'P2025') {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Referenced record not found' } });
+    return;
+  }
   logger.error({ err }, 'unhandled error');
   const message = env.NODE_ENV === 'production' ? 'Internal server error' : String((err as Error)?.message ?? err);
   res.status(500).json({ error: { code: 'INTERNAL', message } });
