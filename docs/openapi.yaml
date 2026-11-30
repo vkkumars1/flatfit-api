@@ -107,45 +107,6 @@ paths:
                 properties:
                   ok: { type: boolean }
                   db: { type: boolean }
-  /auth/send-otp:
-    post:
-      summary: Send a 6-digit OTP (stored hashed, valid for 5 minutes, at most 5 tries)
-      security: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phone]
-              properties: { phone: { type: string, example: '+919999999999' } }
-      responses:
-        '200':
-          description: OTP sent
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  resendInSeconds: { type: integer, example: 30 }
-        '429': { $ref: '#/components/responses/TooMany' }
-  /auth/verify-otp:
-    post:
-      summary: Check the OTP and issue access and refresh tokens
-      security: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phone, otp]
-              properties:
-                phone: { type: string }
-                otp: { type: string, example: '123456' }
-      responses:
-        '200':
-          description: Logged in, and the refresh cookie is set
-          content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } }
   /auth/refresh:
     post:
       summary: Swap the refresh token for a new one and issue a new access token (reused tokens are caught)
@@ -257,7 +218,6 @@ paths:
   /listings:
     get:
       summary: Browse listings (public)
-      security: []
       parameters:
         - { name: city, in: query, schema: { type: string } }
         - { name: min, in: query, schema: { type: integer } }
@@ -279,7 +239,6 @@ paths:
   /listings/{id}:
     get:
       summary: Get one listing (public)
-      security: []
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
     put:

@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequest } from '../lib/errors.js';
 import { invalidateDiscover } from '../lib/cache.js';
 import { effectivePlan } from '../lib/limits.js';
+import { normGender } from '../lib/gender.js';
 import { broadcastDiscoverRefresh } from '../sockets/index.js';
 import { logger } from '../lib/logger.js';
 
@@ -74,9 +75,11 @@ export async function putProfile(req: Request, res: Response, next: NextFunction
       data: { name: body.name, gender: body.gender, dob: new Date(body.dob) },
     });
     await prisma.profile.upsert({ where: { userId: u.id }, update: data, create: { userId: u.id, ...data } });
-    // Step 3: clear every cached deck and tell open apps to refresh.
+    // Step 3: clear every cached deck. If this person is already visible in decks (lifestyle saved),
+    // tell open apps in the same city and gender to refresh, so profile edits show up right away.
     invalidateDiscover();
-    broadcastDiscoverRefresh(u.id); // A friend who just finished onboarding shows up in open decks right away.
+    const visible = await prisma.lifestyle.findUnique({ where: { userId: u.id }, select: { userId: true } });
+    if (visible) broadcastDiscoverRefresh(u.id, data.city, normGender(body.gender));
     res.json({ ok: true });
   } catch (e) {
     next(e);
@@ -93,8 +96,14 @@ export async function putLifestyle(req: Request, res: Response, next: NextFuncti
       update: data,
       create: { userId: u.id, ...data },
     });
+    // Saving the lifestyle is what makes a new person show up in decks: tell open apps in the same
+    // city and gender, so a friend who just finished onboarding appears right away.
     invalidateDiscover();
-    broadcastDiscoverRefresh(u.id);
+    const me = await prisma.user.findUnique({
+      where: { id: u.id },
+      select: { gender: true, profile: { select: { city: true } } },
+    });
+    broadcastDiscoverRefresh(u.id, me?.profile?.city ?? null, normGender(me?.gender));
     res.json({ ok: true });
   } catch (e) {
     next(e);

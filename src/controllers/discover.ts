@@ -7,6 +7,7 @@ import { computeScore, reasons } from '../services/matching.js';
 import { cache, cacheKey } from '../lib/cache.js';
 import { swipeQuota, FREE_DAILY_SWIPES } from '../lib/limits.js';
 import { isBotPhone } from '../services/bot.js';
+import { normGender } from '../lib/gender.js';
 import type { Filters } from '../validators/me.js';
 
 // One card in the discover deck. "real" is only used for sorting and is removed before sending.
@@ -35,7 +36,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const key = cacheKey('discover', u.id, city ?? '', cursor ?? '');
 
     // Step 1: use the cached deck if we have one.
-    let cached = cache.get<{ items: Card[]; filters: Filters; myCity: string | null }>(key);
+    let cached = cache.get<{ items: Card[]; filters: Filters; myCity: string | null; myGender: string }>(key);
     if (!cached) {
       // Step 2: load candidates. A user without a finished profile gets an empty deck.
       const { me, filters, candidates } = await loadCandidatePool(u.id, city);
@@ -111,7 +112,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
         if (real[i]) items.push(real[i]);
         if (demo[i]) items.push(demo[i]);
       }
-      cached = { items, filters, myCity: me.profile!.city ?? null };
+      cached = { items, filters, myCity: me.profile!.city ?? null, myGender: normGender(me.gender) };
       cache.set(key, cached);
     }
 
@@ -127,6 +128,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
       nextCursor,
       filters: cached.filters,
       myCity: cached.myCity,
+      myGender: cached.myGender,
       swipesLeft: quota.left,
       bonusSwipes: quota.bonusLeft,
       resetsAt: quota.resetsAt,

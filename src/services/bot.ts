@@ -435,7 +435,7 @@ export async function createMilestoneMatch(
   if (!pool.length) return null;
   const bot = pool[Math.floor(Math.random() * pool.length)]!;
 
-  // Step 3: likes both ways plus the match, in one transaction.
+  // Step 3: save the likes and the match.
   const [userA, userB] = userId < bot.id ? [userId, bot.id] : [bot.id, userId];
   const score =
     me.lifestyle && bot.lifestyle && bot.profile
@@ -454,22 +454,21 @@ export async function createMilestoneMatch(
           } as any,
         ).score
       : 80;
-  const match = await prisma.$transaction(async (tx) => {
-    for (const [from, to] of [
-      [userId, bot.id],
-      [bot.id, userId],
-    ] as const) {
-      await tx.swipe.upsert({
-        where: { fromUser_toUser: { fromUser: from, toUser: to } },
-        update: { action: 'LIKE' },
-        create: { fromUser: from, toUser: to, action: 'LIKE' },
-      });
-    }
-    return tx.match.upsert({
-      where: { userA_userB: { userA, userB } },
-      update: {},
-      create: { userA, userB, score },
+  // Likes both ways plus the match. Each write is "insert or keep" on a unique key, so no transaction is needed.
+  for (const [from, to] of [
+    [userId, bot.id],
+    [bot.id, userId],
+  ] as const) {
+    await prisma.swipe.upsert({
+      where: { fromUser_toUser: { fromUser: from, toUser: to } },
+      update: { action: 'LIKE' },
+      create: { fromUser: from, toUser: to, action: 'LIKE' },
     });
+  }
+  const match = await prisma.match.upsert({
+    where: { userA_userB: { userA, userB } },
+    update: {},
+    create: { userA, userB, score },
   });
   return { matchId: match.id, botId: bot.id };
 }

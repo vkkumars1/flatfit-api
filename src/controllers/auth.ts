@@ -2,13 +2,14 @@
 // Supports phone OTP, Firebase (phone or Google), and email with password. All of them end by issuing our own JWTs.
 
 import type { Request, Response, NextFunction } from 'express';
-import { sendOtp, verifyOtp } from '../services/otp.js';
 import { issueTokens, rotateRefresh, logoutByToken } from '../services/auth.js';
+import { verifyAccess } from '../lib/jwt.js';
+import { revokeSession } from '../lib/sessions.js';
+import { disconnectSession } from '../sockets/index.js';
 import { prisma } from '../lib/prisma.js';
 import { env } from '../config/env.js';
 import ms from '../services/ms.js';
 import { Unauthorized, BadRequest } from '../lib/errors.js';
-import { getFirebaseAuth } from '../lib/firebase.js';
 import bcrypt from 'bcryptjs';
 
 // Settings for the refresh token cookie. In production the frontend is on another site,
@@ -20,46 +21,6 @@ const cookieOpts = () => ({
   path: '/auth',
   maxAge: ms(env.REFRESH_TTL),
 });
-
-/** POST /auth/send-otp: sends a one-time code to the phone number. */
-export async function postSendOtp(req: Request, res: Response, next: NextFunction) {
-  try {
-    const { phone } = req.body as { phone: string };
-    const r = await sendOtp(phone);
-    res.json({ ok: true, ...r });
-  } catch (e) {
-    next(e);
-  }
-}
-
-/**
- * POST /auth/verify-otp: checks the code, creates the user on first login, and returns tokens.
- * The refresh token is sent both as a cookie and in the body.
- */
-export async function postVerifyOtp(req: Request, res: Response, next: NextFunction) {
-  try {
-    const { phone, otp } = req.body as { phone: string; otp: string };
-    await verifyOtp(phone, otp);
-    let user = await prisma.user.findUnique({ where: { phone } });
-    let isNewUser = false;
-    if (!user) {
-      isNewUser = true;
-      user = await prisma.user.create({
-        data: { phone, name: 'New user', gender: 'unspecified', dob: new Date('2000-01-01') },
-      });
-    }
-    const { access, refresh } = await issueTokens(user.id);
-    res.cookie('rt', refresh, cookieOpts());
-    res.json({
-      accessToken: access,
-      refreshToken: refresh,
-      user: { id: user.id, name: user.name, role: user.role, plan: user.plan },
-      isNewUser,
-    });
-  } catch (e) {
-    next(e);
-  }
-}
 
 /** POST /auth/refresh: swaps a refresh token for a new access token and a new refresh token. */
 export async function postRefresh(req: Request, res: Response, next: NextFunction) {
@@ -80,80 +41,42 @@ export async function postRefresh(req: Request, res: Response, next: NextFunctio
   }
 }
 
-/** POST /auth/logout: revokes the refresh token (from cookie or body) and clears the cookie. */
+/**
+ * POST /auth/logout: ends this login session everywhere, right now.
+ * Step 1: delete the refresh tokens of the session, found from the refresh token (cookie or body)
+ *         and/or the access token, so logout works even if one of them is missing.
+ * Step 2: put the session on the logged-out list, so its access tokens stop working at once,
+ *         and disconnect its live sockets.
+ * Step 3: delete the refresh cookie. A cookie is only removed when the delete uses the same settings it
+ *         was set with (secure, sameSite, path), otherwise browsers keep it.
+ */
 export async function postLogout(req: Request, res: Response, next: NextFunction) {
   try {
+    const sessions = new Set<string>();
     const rt = req.cookies?.rt ?? (req.body as { refreshToken?: string } | undefined)?.refreshToken;
-    if (rt) await logoutByToken(rt);
-    res.clearCookie('rt', { path: '/auth' });
+    if (rt) {
+      const family = await logoutByToken(rt);
+      if (family) sessions.add(family);
+    }
+    const bearer = req.headers.authorization;
+    if (bearer?.startsWith('Bearer ')) {
+      try {
+        const access = verifyAccess(bearer.slice(7));
+        if (access.sid) {
+          sessions.add(access.sid);
+          await prisma.refreshToken.deleteMany({ where: { userId: access.sub, family: access.sid } });
+        }
+      } catch {
+        // An expired access token is fine here: the refresh token above already ended the session.
+      }
+    }
+    for (const sid of sessions) {
+      revokeSession(sid);
+      disconnectSession(sid);
+    }
+    const { maxAge: _maxAge, ...clearOpts } = cookieOpts();
+    res.clearCookie('rt', clearOpts);
     res.status(204).send();
-  } catch (e) {
-    next(e);
-  }
-}
-
-/**
- * POST /auth/firebase-verify: logs in with a Firebase ID token from phone or Google sign in.
- * Creates the user on first login and returns our own tokens.
- */
-export async function postFirebaseVerify(req: Request, res: Response, next: NextFunction) {
-  try {
-    const { idToken } = req.body as { idToken: string };
-    const auth = getFirebaseAuth();
-    if (!auth) throw Unauthorized('Firebase not configured');
-    let decoded;
-    try {
-      decoded = await auth.verifyIdToken(idToken);
-    } catch {
-      throw Unauthorized('Invalid Firebase token');
-    }
-    // Step 1: read the phone or email from the token. Google emails must be verified.
-    const phone = decoded.phone_number;
-    const email = decoded.email?.toLowerCase().trim();
-    const firebaseUid = decoded.uid;
-    if (email && !phone && decoded.email_verified !== true) {
-      throw Unauthorized('Google email must be verified');
-    }
-    // Step 2: pick the key we store in the phone column.
-    // Phone users use their number. Google users use "google:<uid>".
-    let identityKey: string;
-    let seedName = (decoded.name as string | undefined) ?? 'New user';
-    if (phone) {
-      identityKey = phone;
-    } else if (email && firebaseUid) {
-      identityKey = `google:${firebaseUid}`;
-    } else {
-      throw Unauthorized('Firebase token has no phone or email');
-    }
-    // Step 3: find the user by that key, or by email so a Google login joins an existing email account.
-    let user = await prisma.user.findUnique({ where: { phone: identityKey } });
-    if (!user && email) {
-      user = await prisma.user.findUnique({ where: { email } });
-    }
-    // Step 4: create the user if needed, or fill in a missing email.
-    let isNewUser = false;
-    if (!user) {
-      isNewUser = true;
-      user = await prisma.user.create({
-        data: {
-          phone: identityKey,
-          email: email ?? null,
-          name: seedName,
-          gender: 'unspecified',
-          dob: new Date('2000-01-01'),
-        },
-      });
-    } else if (email && !user.email) {
-      user = await prisma.user.update({ where: { id: user.id }, data: { email } });
-    }
-    const { access, refresh } = await issueTokens(user.id);
-    res.cookie('rt', refresh, cookieOpts());
-    res.json({
-      accessToken: access,
-      refreshToken: refresh,
-      user: { id: user.id, name: user.name, role: user.role, plan: user.plan },
-      isNewUser,
-    });
   } catch (e) {
     next(e);
   }

@@ -7,7 +7,7 @@
    - `flatfit-public` (public)
    - `flatfit-private` (private, used for selfies)
 4. Copy these values into the backend `.env`:
-   - DATABASE_URL (the pooler URL, with `?pgbouncer=true&connection_limit=1` added at the end)
+   - DATABASE_URL (the pooler URL, with `?pgbouncer=true` added at the end). The app sets its own pool size from `DB_POOL_SIZE` (default 5).
    - DIRECT_URL (used for migrations)
    - SUPABASE_URL
    - SUPABASE_SERVICE_ROLE_KEY

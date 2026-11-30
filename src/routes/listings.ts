@@ -14,8 +14,10 @@ import {
 
 /** Route list. Reading is public. Creating, editing and deleting need a logged-in user. */
 export const listingsRouter = Router();
-listingsRouter.get('/', listListings); // Anyone can browse listings, even without logging in.
+// Every listing route needs a logged-in user, including browsing. No data is served to anonymous callers.
+listingsRouter.use(requireAuth);
+listingsRouter.get('/', listListings);
 listingsRouter.get('/:id', getListing);
-listingsRouter.post('/', requireAuth, validate(listingCreateSchema), createListing);
-listingsRouter.put('/:id', requireAuth, validate(listingUpdateSchema), updateListing);
-listingsRouter.delete('/:id', requireAuth, deleteListing);
+listingsRouter.post('/', validate(listingCreateSchema), createListing);
+listingsRouter.put('/:id', validate(listingUpdateSchema), updateListing);
+listingsRouter.delete('/:id', deleteListing);

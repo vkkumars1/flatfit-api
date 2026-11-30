@@ -80,7 +80,7 @@ export function buildApp() {
   app.use('/auth', authRouter);
   app.use('/payments', paymentsRouter); // These routes add auth themselves. The webhook stays open for Razorpay.
 
-  // Browsing listings is public. Changes need auth, which is added per route (see listings.ts).
+  // Listings need a logged-in user for every route (see listings.ts).
   app.use('/listings', listingsRouter);
 
   // Step 5: protected routes. requireAuth is added where each router is mounted (Security Checklist #2).

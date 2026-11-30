@@ -18,7 +18,8 @@ export async function issueTokens(userId: string, familyId?: string) {
   if (!user) throw Unauthorized('User missing');
   const jti = randomUUID();
   const family = familyId ?? randomUUID();
-  const access = signAccess({ sub: user.id, role: user.role, plan: user.plan });
+  // The refresh token family doubles as the session id, so logout can end every token of this login.
+  const access = signAccess({ sub: user.id, role: user.role, plan: user.plan, sid: family });
   const refresh = signRefresh({ sub: user.id, jti });
   const expiresAt = new Date(Date.now() + ms(env.REFRESH_TTL));
   await prisma.refreshToken.create({
@@ -66,7 +67,7 @@ export async function rotateRefresh(oldToken: string) {
 }
 
 /** Logs out the session that owns this refresh token. Errors are ignored, so logout always succeeds. */
-export async function logoutByToken(oldToken: string) {
+export async function logoutByToken(oldToken: string): Promise<string | null> {
   try {
     const payload = verifyRefresh(oldToken);
     const tokens = await prisma.refreshToken.findMany({ where: { userId: payload.sub, revokedAt: null } });
@@ -74,7 +75,7 @@ export async function logoutByToken(oldToken: string) {
       if (await verifyHash(oldToken, token.tokenHash)) {
         // We delete (not revoke) the tokens, so the 30 second "two tabs" grace in rotateRefresh can never bring back a logged-out session.
         await prisma.refreshToken.deleteMany({ where: { userId: payload.sub, family: token.family } });
-        return;
+        return token.family;
       }
     }
     // A valid but unknown refresh token is a replay, so we revoke the user's active sessions.
@@ -85,4 +86,5 @@ export async function logoutByToken(oldToken: string) {
   } catch {
     // Ignore errors on purpose. A bad token on logout is not worth an error.
   }
+  return null;
 }

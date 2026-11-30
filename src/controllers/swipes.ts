@@ -51,58 +51,51 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     const milestone = !repeat && isMilestoneSwipe(totalSwipes);
     const demoLikedBack = milestone && action !== 'PASS' && (await milestoneLikeBack(u.id, toUserId));
 
-    // Step 3: save the swipe and create the match in one transaction, so we never end up with half a match.
-    const result = await prisma.$transaction(async (tx) => {
-      await tx.swipe.upsert({
+    // Step 3: save the swipe, and create the match if they already liked me back.
+    // No transaction is needed: both writes are "insert or keep" on unique keys, so even if two people
+    // like each other at the same moment there is exactly one match. (A transaction here had to wait for
+    // the app's single database connection and made swipes slow when other requests were busy.)
+    const result = await (async () => {
+      await prisma.swipe.upsert({
         where: { fromUser_toUser: { fromUser: u.id, toUser: toUserId } },
         update: { action },
         create: { fromUser: u.id, toUser: toUserId, action },
       });
-      let matched = false,
-        matchId: string | null = null;
-      if (action !== 'PASS') {
-        const other = await tx.swipe.findUnique({
-          where: { fromUser_toUser: { fromUser: toUserId, toUser: u.id } },
-        });
-        if (other && other.action !== 'PASS') {
-          const [userA, userB] = u.id < toUserId ? [u.id, toUserId] : [toUserId, u.id];
-          const me = await tx.user.findUnique({
-            where: { id: u.id },
-            include: { profile: true, lifestyle: true },
-          });
-          const them = await tx.user.findUnique({
-            where: { id: toUserId },
-            include: { profile: true, lifestyle: true },
-          });
-          // Score the match. If either side has no profile or lifestyle yet, use a neutral 70.
-          let score = 70;
-          if (me?.profile && me.lifestyle && them?.profile && them.lifestyle) {
-            score = computeScore(
-              {
-                ...me.lifestyle,
-                city: me.profile.city,
-                budgetMin: me.profile.budgetMin,
-                budgetMax: me.profile.budgetMax,
-              } as any,
-              {
-                ...them.lifestyle,
-                city: them.profile.city,
-                budgetMin: them.profile.budgetMin,
-                budgetMax: them.profile.budgetMax,
-              } as any,
-            ).score;
-          }
-          const match = await tx.match.upsert({
-            where: { userA_userB: { userA, userB } },
-            update: {},
-            create: { userA, userB, score },
-          });
-          matched = true;
-          matchId = match.id;
-        }
+      if (action === 'PASS') return { matched: false, matchId: null as string | null };
+      const other = await prisma.swipe.findUnique({
+        where: { fromUser_toUser: { fromUser: toUserId, toUser: u.id } },
+      });
+      if (!other || other.action === 'PASS') return { matched: false, matchId: null as string | null };
+      const [userA, userB] = u.id < toUserId ? [u.id, toUserId] : [toUserId, u.id];
+      const [me, them] = await Promise.all([
+        prisma.user.findUnique({ where: { id: u.id }, include: { profile: true, lifestyle: true } }),
+        prisma.user.findUnique({ where: { id: toUserId }, include: { profile: true, lifestyle: true } }),
+      ]);
+      // Score the match. If either side has no profile or lifestyle yet, use a neutral 70.
+      let score = 70;
+      if (me?.profile && me.lifestyle && them?.profile && them.lifestyle) {
+        score = computeScore(
+          {
+            ...me.lifestyle,
+            city: me.profile.city,
+            budgetMin: me.profile.budgetMin,
+            budgetMax: me.profile.budgetMax,
+          } as any,
+          {
+            ...them.lifestyle,
+            city: them.profile.city,
+            budgetMin: them.profile.budgetMin,
+            budgetMax: them.profile.budgetMax,
+          } as any,
+        ).score;
       }
-      return { matched, matchId };
-    });
+      const match = await prisma.match.upsert({
+        where: { userA_userB: { userA, userB } },
+        update: {},
+        create: { userA, userB, score },
+      });
+      return { matched: true, matchId: match.id as string | null };
+    })();
 
     // Step 4: clear my cached deck and send live match events.
     invalidateDiscover(u.id);

@@ -36,13 +36,24 @@ export async function listMatches(req: Request, res: Response, next: NextFunctio
     });
     const hidden = await blockedIds(u.id);
     const visible = matches.filter((m) => !hidden.has(m.userA === u.id ? m.userB : m.userA));
+    // Load everyone at once and count unread messages per match in one grouped query,
+    // instead of two queries for every match (that got slow with many matches).
+    const otherIds = visible.map((m) => (m.userA === u.id ? m.userB : m.userA));
+    const [others, unreadRows] = await Promise.all([
+      prisma.user.findMany({ where: { id: { in: otherIds } }, include: { profile: true } }),
+      prisma.message.groupBy({
+        by: ['matchId'],
+        where: { matchId: { in: visible.map((m) => m.id) }, senderId: { not: u.id }, readAt: null },
+        _count: { _all: true },
+      }),
+    ]);
+    const othersById = new Map(others.map((o) => [o.id, o]));
+    const unreadByMatch = new Map(unreadRows.map((r) => [r.matchId, r._count._all]));
     const items = await Promise.all(
       visible.map(async (m) => {
         const otherId = m.userA === u.id ? m.userB : m.userA;
-        const other = await prisma.user.findUnique({ where: { id: otherId }, include: { profile: true } });
-        const unread = await prisma.message.count({
-          where: { matchId: m.id, senderId: otherId, readAt: null },
-        });
+        const other = othersById.get(otherId);
+        const unread = unreadByMatch.get(m.id) ?? 0;
         return {
           matchId: m.id,
           otherUser: {

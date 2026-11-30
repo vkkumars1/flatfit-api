@@ -1,34 +1,17 @@
-// Login routes: phone OTP, Firebase, email and password, token refresh and logout.
+// Login routes: email and password sign up and sign in, token refresh and logout.
+// These are the only routes that work without a login, because they are how you log in.
 
 import { Router } from 'express';
 import { validate } from '../middleware/validate.js';
-import {
-  sendOtpSchema,
-  verifyOtpSchema,
-  firebaseVerifySchema,
-  emailSignupSchema,
-  emailSigninSchema,
-} from '../validators/auth.js';
-import { sendOtpLimiter, verifyOtpLimiter } from '../middleware/rateLimiters.js';
-import {
-  postSendOtp,
-  postVerifyOtp,
-  postRefresh,
-  postLogout,
-  postFirebaseVerify,
-  postEmailSignup,
-  postEmailSignin,
-} from '../controllers/auth.js';
+import { emailSignupSchema, emailSigninSchema } from '../validators/auth.js';
+import { signupLimiter, signinLimiter } from '../middleware/rateLimiters.js';
+import { postRefresh, postLogout, postEmailSignup, postEmailSignin } from '../controllers/auth.js';
 
 /**
- * Route list. These routes are public. The OTP limiters also guard email sign up and sign in,
- * to slow down password guessing.
+ * Route list. The rate limiters slow down password guessing on sign up and sign in.
  */
 export const authRouter = Router();
-authRouter.post('/send-otp', sendOtpLimiter, validate(sendOtpSchema), postSendOtp);
-authRouter.post('/verify-otp', verifyOtpLimiter, validate(verifyOtpSchema), postVerifyOtp);
-authRouter.post('/firebase-verify', verifyOtpLimiter, validate(firebaseVerifySchema), postFirebaseVerify);
-authRouter.post('/email/signup', sendOtpLimiter, validate(emailSignupSchema), postEmailSignup);
-authRouter.post('/email/signin', verifyOtpLimiter, validate(emailSigninSchema), postEmailSignin);
+authRouter.post('/email/signup', signupLimiter, validate(emailSignupSchema), postEmailSignup);
+authRouter.post('/email/signin', signinLimiter, validate(emailSigninSchema), postEmailSignin);
 authRouter.post('/refresh', postRefresh);
 authRouter.post('/logout', postLogout);

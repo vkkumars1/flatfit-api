@@ -47,8 +47,6 @@ const EnvSchema = z.object({
     .union([z.literal('true'), z.literal('false')])
     .transform((v) => v === 'true')
     .default(false),
-  DEMO_PHONE: z.string().default('+919999999999'),
-  DEMO_OTP: z.string().default('123456'),
 
   // Razorpay keys are optional. Without them, payments run in mock mode.
   RAZORPAY_KEY_ID: z.string().optional().default(''),

@@ -4,8 +4,16 @@
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
-/** What we store inside an access token: user id, role and plan. */
-export type AccessPayload = { sub: string; role: 'USER' | 'ADMIN'; plan: 'FREE' | 'VERIFIED' | 'BOOST' };
+/**
+ * What we store inside an access token: user id, role, plan, and the session id (sid).
+ * The sid lets logout end this exact session at once (see lib/sessions.ts).
+ */
+export type AccessPayload = {
+  sub: string;
+  role: 'USER' | 'ADMIN';
+  plan: 'FREE' | 'VERIFIED' | 'BOOST';
+  sid: string;
+};
 /** What we store inside a refresh token: user id and a unique token id (jti). */
 export type RefreshPayload = { sub: string; jti: string };
 

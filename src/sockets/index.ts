@@ -3,6 +3,7 @@
 
 import type { Server, Socket } from 'socket.io';
 import { verifyAccess } from '../lib/jwt.js';
+import { isSessionRevoked } from '../lib/sessions.js';
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
 
@@ -28,7 +29,9 @@ export function attachSockets(io: Server): void {
       const token = (socket.handshake.auth as any)?.token || socket.handshake.query?.token;
       if (!token) return next(new Error('unauthorised'));
       const payload = verifyAccess(String(token));
+      if (isSessionRevoked(payload.sid)) return next(new Error('unauthorised'));
       (socket as any).userId = payload.sub;
+      (socket as any).sid = payload.sid;
       next();
     } catch {
       next(new Error('unauthorised'));
@@ -39,6 +42,8 @@ export function attachSockets(io: Server): void {
   io.on('connection', (socket: Socket) => {
     const userId = (socket as any).userId as string;
     socket.join(`user:${userId}`);
+    // Also join a room per login session, so logout can disconnect exactly this session's sockets.
+    socket.join(`session:${(socket as any).sid}`);
     logger.info({ userId }, 'socket connected');
 
     // "typing": pass a typing signal to the other person in the match.
@@ -93,8 +98,10 @@ export function emitBlockChange(blockerId: string, blockedId: string, blocked: b
 }
 
 /** A profile changed somewhere, so every open deck should fetch again. This is cheap because decks are cached per user. */
-export function broadcastDiscoverRefresh(userId: string): void {
-  ioRef?.emit('discover:refresh', { userId });
+export function broadcastDiscoverRefresh(userId: string, city: string | null, gender: string | null): void {
+  // Apps only reload their deck when the city and gender match their own (see discover-flow),
+  // so one signup does not make every online user reload.
+  ioRef?.emit('discover:refresh', { userId, city, gender });
 }
 
 /** Sends a read receipt from the server. Demo flatmates "read" your message before they reply. */
@@ -105,4 +112,9 @@ export function emitRead(toUserId: string, matchId: string, byUserId: string): v
 /** Tells a user that the agreement changed, for example the other side accepted it. */
 export function emitAgreement(toUserId: string, agreement: unknown): void {
   ioRef?.to(`user:${toUserId}`).emit('agreement', agreement);
+}
+
+/** Disconnects every open socket of one login session (used by logout). */
+export function disconnectSession(sid: string): void {
+  ioRef?.in(`session:${sid}`).disconnectSockets(true);
 }
