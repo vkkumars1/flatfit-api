@@ -1,7 +1,20 @@
 import type { Request, Response, NextFunction } from 'express';
-import { loadCandidatePool } from '../repositories/discover.js';
-import { computeScore, hardFilterOk, reasons } from '../services/matching.js';
+import { loadCandidatePool, budgetWindow } from '../repositories/discover.js';
+import { computeScore, reasons } from '../services/matching.js';
 import { cache, cacheKey } from '../lib/cache.js';
+import { swipesLeft, FREE_DAILY_SWIPES } from '../lib/limits.js';
+import { isBotPhone } from '../services/bot.js';
+import type { Filters } from '../validators/me.js';
+
+type Card = Record<string, unknown> & { userId: string; score: number; real: boolean };
+
+/** Deal-breaker filter from the drawer, applied on the candidate's lifestyle. */
+function passesDealBreaker(dealBreaker: Filters['dealBreaker'], l: { smoking: boolean; pets: boolean; guestsLevel: number }): boolean {
+  if (dealBreaker === 'NO_SMOKING') return !l.smoking;
+  if (dealBreaker === 'NO_PETS') return !l.pets;
+  if (dealBreaker === 'NO_PARTIES') return l.guestsLevel <= 3;
+  return true;
+}
 
 export async function getDiscover(req: Request, res: Response, next: NextFunction) {
   try {
@@ -10,40 +23,47 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const cursor = req.query.cursor as string | undefined;
     const key = cacheKey('discover', u.id, city ?? '', cursor ?? '');
 
-    let cached = cache.get<any[]>(key);
+    let cached = cache.get<{ items: Card[]; filters: Filters }>(key);
     if (!cached) {
-      const { me, candidates } = await loadCandidatePool(u.id, city);
-      if (!me) { res.json({ items: [], nextCursor: null }); return; }
-      const items = candidates
-        .filter((c) => c.profile && c.lifestyle)
-        .map((c) => {
-          if (!hardFilterOk({ city: me.profile!.city ?? "", budgetMin: me.profile!.budgetMin ?? 0, budgetMax: me.profile!.budgetMax ?? 999999 }, { city: c.profile!.city ?? "", budgetMin: c.profile!.budgetMin ?? 0, budgetMax: c.profile!.budgetMax ?? 999999 })) return null;
-          const a = { ...me.lifestyle!, city: me.profile!.city, budgetMin: me.profile!.budgetMin, budgetMax: me.profile!.budgetMax };
-          const b = { ...c.lifestyle!,  city: c.profile!.city,  budgetMin: c.profile!.budgetMin,  budgetMax: c.profile!.budgetMax };
-          const { score, breakdown } = computeScore(a as any, b as any);
-          const r = reasons(breakdown);
-          const age = c.dob ? Math.floor((Date.now() - new Date(c.dob).getTime()) / (365.25 * 86400000)) : null;
-          return {
-            userId: c.id, name: c.name, gender: c.gender, age, city: c.profile!.city,
-            photos: c.profile!.photos, score, topReasons: r.top,
-            lifestyleChips: [
-              { label: 'Cleanliness', same: a.cleanliness === b.cleanliness },
-              { label: 'Smoking', same: a.smoking === b.smoking },
-              { label: 'Diet', same: a.diet === b.diet },
-            ],
-            budgetMin: c.profile!.budgetMin, budgetMax: c.profile!.budgetMax,
-          };
-        })
-        .filter(Boolean) as any[];
-      items.sort((x, y) => (y.score - x.score) || x.userId.localeCompare(y.userId));
-      cached = items;
-      cache.set(key, items);
+      const { me, filters, candidates } = await loadCandidatePool(u.id, city);
+      if (!me) { res.json({ items: [], nextCursor: null, filters: {}, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES }); return; }
+      // why: budget overlap uses the filter window when one is chosen, else my own budget from onboarding.
+      const [minB, maxB] = budgetWindow(filters.budget) ?? [me.profile!.budgetMin ?? 0, me.profile!.budgetMax ?? 1_000_000];
+      const a = { ...me.lifestyle!, city: me.profile!.city, budgetMin: me.profile!.budgetMin, budgetMax: me.profile!.budgetMax };
+      const items: Card[] = [];
+      for (const c of candidates) {
+        if (!c.profile || !c.lifestyle) continue;
+        const cMin = c.profile.budgetMin ?? 0, cMax = c.profile.budgetMax ?? 1_000_000;
+        if (cMax < minB || cMin > maxB) continue;
+        if (!passesDealBreaker(filters.dealBreaker, c.lifestyle)) continue;
+        // why: score against my own city so a cross-city filter still ranks lifestyle fit, not geography.
+        const b = { ...c.lifestyle, city: me.profile!.city, budgetMin: c.profile.budgetMin, budgetMax: c.profile.budgetMax };
+        const { score, breakdown } = computeScore(a as any, b as any);
+        const age = c.dob ? Math.floor((Date.now() - new Date(c.dob).getTime()) / (365.25 * 86400000)) : null;
+        items.push({
+          userId: c.id, name: c.name, gender: c.gender, age, city: c.profile.city,
+          occupation: c.profile.occupation, bio: c.profile.bio,
+          photos: c.profile.photos, score, topReasons: reasons(breakdown).top,
+          lifestyleChips: [
+            { label: 'Cleanliness', same: a.cleanliness === b.cleanliness },
+            { label: 'Smoking', same: a.smoking === b.smoking },
+            { label: 'Diet', same: a.diet === b.diet },
+          ],
+          budgetMin: c.profile.budgetMin, budgetMax: c.profile.budgetMax,
+          real: !isBotPhone(c.phone),
+        });
+      }
+      // why: real people (e.g. a friend who just signed up) first, then demo flatmates; best fit first within each.
+      items.sort((x, y) => Number(y.real) - Number(x.real) || (y.score - x.score) || x.userId.localeCompare(y.userId));
+      cached = { items, filters };
+      cache.set(key, cached);
     }
 
     const pageSize = 20;
-    const startIdx = cursor ? cached.findIndex((x) => x.userId === cursor) + 1 : 0;
-    const page = cached.slice(startIdx, startIdx + pageSize);
-    const nextCursor = startIdx + pageSize < cached.length ? page[page.length - 1]?.userId : null;
-    res.json({ items: page, nextCursor });
+    const all = cached.items;
+    const startIdx = cursor ? all.findIndex((x) => x.userId === cursor) + 1 : 0;
+    const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, ...card }) => card);
+    const nextCursor = startIdx + pageSize < all.length ? (page[page.length - 1]?.userId as string) : null;
+    res.json({ items: page, nextCursor, filters: cached.filters, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES });
   } catch (e) { next(e); }
 }

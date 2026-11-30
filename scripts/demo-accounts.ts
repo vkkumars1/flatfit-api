@@ -123,6 +123,23 @@ const DEMO: DemoSpec[] = [
       { key: 'smoking', value: 'true' },
     ],
   },
+  // Extra interview logins (password demo12345): complete profiles so each sees a full same-gender deck.
+  ...([
+    ['kabir', 'Kabir Malhotra', 'male', 27, 'Backend engineer', 'Gym at 7, quiet evenings, keeps the kitchen spotless.', 20000, 32000, 5, true],
+    ['vikram', 'Vikram Rao', 'male', 28, 'Chartered accountant', 'Chai first, then spreadsheets. Early to bed on weekdays.', 15000, 26000, 4, false],
+    ['sneha', 'Sneha Kulkarni', 'female', 25, 'Software engineer', 'Yoga at 6, standups at 10. Big believer in a kitchen rota.', 16000, 27000, 4, true],
+    ['meera', 'Meera Pillai', 'female', 27, 'Architect', 'Sketches, sunlight and a tidy living room. Weekend baker.', 20000, 35000, 5, false],
+    ['isha', 'Isha Verma', 'female', 26, 'Marketing manager', 'Brunch person, plant parent, fair bill splitter.', 18000, 30000, 3, true],
+  ] as const).map(([handle, name, gender, age, occupation, bio, budgetMin, budgetMax, cleanliness, cooking], i): DemoSpec => ({
+    email: `${handle}@flatfit.app`,
+    password: 'demo12345',
+    phone: `+91999999999${4 + i}`,
+    name, gender, city: 'Gurugram', age, bio, occupation, budgetMin, budgetMax,
+    mode: i % 2 ? Mode.HAS_FLAT : Mode.NEEDS_FLAT,
+    photos: [],
+    lifestyle: { sleepTime: 23 * 60, wakeTime: 7 * 60, cleanliness, smoking: false, drinking: i % 2 === 0, pets: i % 3 === 0, diet: 'any', guestsLevel: 2, noiseLevel: 2, cooking },
+    dealBreakers: [{ key: 'smoking', value: 'true' }],
+  })),
 ]
 
 async function upsertFull(spec: DemoSpec) {
@@ -237,12 +254,12 @@ async function main() {
 
   console.log('💬 seeding chat history...')
   await chatHistory(m1.id, aarav!.id, priya!.id, [
-    { from: 'b', text: 'Hey Aarav! Saw your profile — I love that your kitchen aesthetic is spotless 😄' },
+    { from: 'b', text: 'Hey Aarav! Saw your profile, I love that your kitchen aesthetic is spotless 😄' },
     { from: 'a', text: 'Haha thanks Priya! Fellow clean-kitchen person then. What area are you looking at?' },
     { from: 'b', text: 'Sushant Lok or DLF Phase 2 ideally. You?' },
     { from: 'a', text: 'Same! Golf Course Road nearby. Would you want to visit a couple of places this weekend?' },
     { from: 'b', text: 'Yes let\'s! Saturday brunch + hunt?' },
-    { from: 'a', text: 'Perfect — I know a great cafe in Sector 29. 10am?' },
+    { from: 'a', text: 'Perfect, I know a great cafe in Sector 29. 10am?' },
     { from: 'b', text: '10am works. See you Sat ✨' },
   ])
 
@@ -250,13 +267,13 @@ async function main() {
     { from: 'b', text: 'Hey man, your 6am wake-up schedule caught my eye. Mornings are my jam too.' },
     { from: 'a', text: 'Oh nice! Finally someone who gets it. Do you run outdoors?' },
     { from: 'b', text: 'Yeah, Aravalli trail most days. Would be great to have a flatmate who\'s not up partying all night.' },
-    { from: 'a', text: 'Haha same page. Quick question — ok with my cat Mochi?' },
+    { from: 'a', text: 'Haha same page. Quick question, ok with my cat Mochi?' },
     { from: 'b', text: 'Hmm honestly pets is a tough one for me. Let me think about it.' },
     { from: 'a', text: 'Totally fair. Let me know!' },
   ])
 
   await chatHistory(m3.id, priya!.id, rahul!.id, [
-    { from: 'b', text: 'Priya, you mentioned WFH focus time — I work from office mostly so home is quiet during the day.' },
+    { from: 'b', text: 'Priya, you mentioned WFH focus time, I work from office mostly so home is quiet during the day.' },
     { from: 'a', text: 'That\'s perfect actually! What\'s your evening routine like?' },
     { from: 'b', text: 'Gym 7-8pm, cook, early sleep. Minimal guests.' },
     { from: 'a', text: 'Sounds like we\'d sync well. Should we meet for coffee this weekend?' },

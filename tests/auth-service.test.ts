@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   updateMany: vi.fn(),
+  deleteMany: vi.fn(),
   verifyHash: vi.fn(),
   verifyRefresh: vi.fn(),
 }))
 
 vi.mock('../src/lib/prisma.js', () => ({
-  prisma: { refreshToken: { findMany: mocks.findMany, updateMany: mocks.updateMany } },
+  prisma: { refreshToken: { findMany: mocks.findMany, updateMany: mocks.updateMany, deleteMany: mocks.deleteMany } },
 }))
 vi.mock('../src/lib/hash.js', () => ({ hash: vi.fn(), verifyHash: mocks.verifyHash }))
 vi.mock('../src/lib/jwt.js', () => ({
@@ -31,15 +32,13 @@ describe('logoutByToken', () => {
     mocks.updateMany.mockResolvedValue({ count: 1 })
   })
 
-  it('revokes the matching refresh-token family', async () => {
+  it('deletes the matching refresh-token family (so the rotation grace window cannot revive it)', async () => {
     mocks.verifyHash.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
 
     await logoutByToken('valid-refresh')
 
-    expect(mocks.updateMany).toHaveBeenCalledWith({
-      where: { userId: 'user-1', family: 'family-2', revokedAt: null },
-      data: { revokedAt: expect.any(Date) },
-    })
+    expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', family: 'family-2' } })
+    expect(mocks.updateMany).not.toHaveBeenCalled()
   })
 
   it('revokes all active sessions when a valid token is no longer recognized', async () => {

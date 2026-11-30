@@ -96,3 +96,15 @@ export async function postUploadUrl(req: Request, res: Response, next: NextFunct
     res.json({ uploadUrl: data.signedUrl, path, publicUrl });
   } catch (e) { next(e); }
 }
+
+/** Save discover filters so they survive refreshes and devices; the user's deck is rebuilt on next fetch. */
+export async function putFilters(req: Request, res: Response, next: NextFunction) {
+  try {
+    const u = (req as any).user;
+    const profile = await prisma.profile.findUnique({ where: { userId: u.id }, select: { userId: true } });
+    if (!profile) throw BadRequest('Finish your profile before setting filters');
+    await prisma.profile.update({ where: { userId: u.id }, data: { filters: req.body } });
+    invalidateDiscover(u.id);
+    res.json({ filters: req.body });
+  } catch (e) { next(e); }
+}

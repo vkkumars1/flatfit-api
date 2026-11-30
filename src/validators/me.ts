@@ -39,3 +39,11 @@ export const uploadUrlSchema = z.object({
   fileSize: z.number().int().positive().max(5 * 1024 * 1024),
   purpose: z.enum(['profile', 'selfie', 'listing']),
 });
+
+/** Discover filter drawer. Every field optional; missing = default (my city, any budget, no extra deal-breaker). */
+export const filtersSchema = z.object({
+  city: z.string().min(2).max(80).optional(),             // a city name or 'ALL'
+  budget: z.enum(['ANY', '10-20', '20-35', '35+']).optional(),
+  dealBreaker: z.enum(['NONE', 'NO_SMOKING', 'NO_PETS', 'NO_PARTIES']).optional(),
+});
+export type Filters = z.infer<typeof filtersSchema>;

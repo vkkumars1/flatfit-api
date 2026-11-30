@@ -24,7 +24,7 @@ const EnvSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be >= 32 chars'),
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be >= 32 chars'),
   ACCESS_TTL: z.string().default('15m'),
-  REFRESH_TTL: z.string().default('7d'),
+  REFRESH_TTL: z.string().default('30d'), // sliding: every refresh rotates, so active users never get logged out
 
   SUPABASE_URL: z.string().url(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),

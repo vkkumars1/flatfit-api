@@ -11,7 +11,7 @@ export function getFirebaseAdmin(): App | null {
   if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) {
     return null;
   }
-  // why: dev watch mode can reload this module — reuse existing app if present.
+  // why: dev watch mode can reload this module, reuse existing app if present.
   const existing = getApps();
   if (existing.length > 0) {
     app = existing[0] ?? null;

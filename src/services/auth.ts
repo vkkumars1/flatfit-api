@@ -27,6 +27,12 @@ export async function rotateRefresh(oldToken: string) {
     if (await verifyHash(oldToken, t.tokenHash)) { matched = t; break; }
   }
   if (!matched) {
+    // why: two tabs (or a hard refresh mid-request) can present the same token a moment apart.
+    // A token rotated in the last 30s is a benign race, not theft: issue fresh tokens in the same family.
+    const recent = await prisma.refreshToken.findMany({ where: { userId: payload.sub, revokedAt: { gte: new Date(Date.now() - 30_000) } } });
+    for (const t of recent) {
+      if (await verifyHash(oldToken, t.tokenHash)) return issueTokens(payload.sub, t.family ?? undefined);
+    }
     // why: reuse detected - revoke the entire family to kick attackers out.
     await prisma.refreshToken.updateMany({ where: { userId: payload.sub }, data: { revokedAt: new Date() } });
     throw Unauthorized('Refresh reuse detected');
@@ -41,10 +47,8 @@ export async function logoutByToken(oldToken: string) {
     const tokens = await prisma.refreshToken.findMany({ where: { userId: payload.sub, revokedAt: null } });
     for (const token of tokens) {
       if (await verifyHash(oldToken, token.tokenHash)) {
-        await prisma.refreshToken.updateMany({
-          where: { userId: payload.sub, family: token.family, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
+        // why: delete (not revoke) so the 30s "two tabs" grace in rotateRefresh can never revive a logged-out session.
+        await prisma.refreshToken.deleteMany({ where: { userId: payload.sub, family: token.family } });
         return;
       }
     }

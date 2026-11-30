@@ -76,3 +76,8 @@ export function emitBlockChange(blockerId: string, blockedId: string, blocked: b
 export function broadcastDiscoverRefresh(userId: string): void {
   ioRef?.emit('discover:refresh', { userId });
 }
+
+/** Server-originated read receipt (demo flatmates "read" your message before replying). */
+export function emitRead(toUserId: string, matchId: string, byUserId: string): void {
+  ioRef?.to(`user:${toUserId}`).emit('read', { matchId, by: byUserId });
+}

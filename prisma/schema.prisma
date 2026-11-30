@@ -91,6 +91,8 @@ model Profile {
   occupation   String?
   mode         Mode?
   photos       String[] @default([])
+  /// Discover filters chosen in the filter drawer: { city?: string | 'ALL', budget?: 'ANY' | '10-20' | '20-35' | '35+', dealBreaker?: 'NONE' | 'NO_SMOKING' | 'NO_PETS' | 'NO_PARTIES' }
+  filters      Json     @default("{}")
 
   @@index([city])
 }

@@ -15,7 +15,7 @@ services:
       - key: ACCESS_TTL
         value: 15m
       - key: REFRESH_TTL
-        value: 7d
+        value: 30d
       - key: SUPABASE_BUCKET
         value: flatfit-public
       - key: SUPABASE_PRIVATE_BUCKET

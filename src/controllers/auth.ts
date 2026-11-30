@@ -36,23 +36,25 @@ export async function postVerifyOtp(req: Request, res: Response, next: NextFunct
     }
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
-    res.json({ accessToken: access, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser });
+    res.json({ accessToken: access, refreshToken: refresh, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser });
   } catch (e) { next(e); }
 }
 
 export async function postRefresh(req: Request, res: Response, next: NextFunction) {
   try {
-    const rt = req.cookies?.rt;
-    if (!rt) throw Unauthorized('Missing refresh cookie');
+    // why: Safari / mobile Chrome block the cross-site rt cookie (vercel.app -> onrender.com),
+    // so the client also keeps the refresh token and sends it in the body. Cookie still wins when present.
+    const rt = req.cookies?.rt ?? (req.body as { refreshToken?: string } | undefined)?.refreshToken;
+    if (!rt) throw Unauthorized('Missing refresh token');
     const { access, refresh, user } = await rotateRefresh(rt);
     res.cookie('rt', refresh, cookieOpts());
-    res.json({ accessToken: access, user: { id: user.id, name: user.name, role: user.role, plan: user.plan } });
+    res.json({ accessToken: access, refreshToken: refresh, user: { id: user.id, name: user.name, role: user.role, plan: user.plan } });
   } catch (e) { next(e); }
 }
 
 export async function postLogout(req: Request, res: Response, next: NextFunction) {
   try {
-    const rt = req.cookies?.rt;
+    const rt = req.cookies?.rt ?? (req.body as { refreshToken?: string } | undefined)?.refreshToken;
     if (rt) await logoutByToken(rt);
     res.clearCookie('rt', { path: '/auth' });
     res.status(204).send();
@@ -98,7 +100,7 @@ export async function postFirebaseVerify(req: Request, res: Response, next: Next
     }
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
-    res.json({ accessToken: access, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser });
+    res.json({ accessToken: access, refreshToken: refresh, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser });
   } catch (e) { next(e); }
 }
 
@@ -108,7 +110,7 @@ export async function postEmailSignup(req: Request, res: Response, next: NextFun
     const { email, password, name } = req.body as { email: string; password: string; name?: string };
     const normEmail = email.toLowerCase().trim();
     const existing = await prisma.user.findUnique({ where: { email: normEmail } });
-    if (existing) throw BadRequest('Email already registered — sign in instead');
+    if (existing) throw BadRequest('Email already registered, sign in instead');
     const passwordHash = await bcrypt.hash(password, 12);
     const user = await prisma.user.create({
       data: {
@@ -122,7 +124,7 @@ export async function postEmailSignup(req: Request, res: Response, next: NextFun
     });
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
-    res.json({ accessToken: access, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser: true });
+    res.json({ accessToken: access, refreshToken: refresh, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser: true });
   } catch (e) { next(e); }
 }
 
@@ -137,6 +139,6 @@ export async function postEmailSignin(req: Request, res: Response, next: NextFun
     if (!ok) throw Unauthorized('Invalid email or password');
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
-    res.json({ accessToken: access, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser: false });
+    res.json({ accessToken: access, refreshToken: refresh, user: { id: user.id, name: user.name, role: user.role, plan: user.plan }, isNewUser: false });
   } catch (e) { next(e); }
 }
