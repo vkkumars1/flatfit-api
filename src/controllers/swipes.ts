@@ -21,18 +21,23 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
 
     // Step 1: check the swipe limit. Swiping again on someone you already swiped is always free.
     // Free swipes are used first (10 per rolling 24 hours), then bonus swipes from a Swipe Pack.
-    const quota = await swipeQuota(u.id);
-    const repeat = await prisma.swipe.findUnique({
-      where: { fromUser_toUser: { fromUser: u.id, toUser: toUserId } },
-      select: { id: true },
-    });
+    // These three reads do not depend on each other, so they run at the same time (one round trip, not three).
+    const [quota, repeat, swipesSoFar] = await Promise.all([
+      swipeQuota(u.id),
+      prisma.swipe.findUnique({
+        where: { fromUser_toUser: { fromUser: u.id, toUser: toUserId } },
+        select: { id: true },
+      }),
+      prisma.swipe.count({ where: { fromUser: u.id } }),
+    ]);
     const outOfSwipes = () =>
       new AppError('SWIPE_LIMIT', `You've used your ${FREE_DAILY_SWIPES} free swipes for today`, 402, {
         limit: FREE_DAILY_SWIPES,
         resetsAt: quota.resetsAt,
       });
     if (quota.left !== null && quota.left <= 0 && !repeat) throw outOfSwipes();
-    if (quota.left !== null && quota.freeLeft === 0 && !repeat) {
+    const spendsBonus = quota.left !== null && quota.freeLeft === 0 && !repeat;
+    if (spendsBonus) {
       // Spend one bonus swipe. The "bonusSwipes > 0" condition makes this safe if two swipes arrive together.
       const spent = await prisma.user.updateMany({
         where: { id: u.id, bonusSwipes: { gt: 0 } },
@@ -42,7 +47,7 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     }
 
     // Step 2: every 10th swipe is a demo match. If this is a like on a demo flatmate, they like back.
-    const totalSwipes = (await prisma.swipe.count({ where: { fromUser: u.id } })) + (repeat ? 0 : 1);
+    const totalSwipes = swipesSoFar + (repeat ? 0 : 1);
     const milestone = !repeat && isMilestoneSwipe(totalSwipes);
     const demoLikedBack = milestone && action !== 'PASS' && (await milestoneLikeBack(u.id, toUserId));
 
@@ -117,9 +122,14 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
       }
     }
 
-    // Step 6: report what is left after this swipe.
-    const after = await swipeQuota(u.id);
-    res.json({ ...result, bonusMatch, swipesLeft: after.left, bonusSwipes: after.bonusLeft });
+    // Step 6: report what is left after this swipe. Worked out from the numbers we already have, no extra query.
+    const used = repeat ? 0 : 1;
+    res.json({
+      ...result,
+      bonusMatch,
+      swipesLeft: quota.left === null ? null : Math.max(0, quota.left - used),
+      bonusSwipes: Math.max(0, quota.bonusLeft - (spendsBonus ? 1 : 0)),
+    });
   } catch (e) {
     next(e);
   }

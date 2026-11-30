@@ -58,21 +58,22 @@ export function quotaFrom(input: { unlimited: boolean; recentCount: number; bonu
  * because the token can be out of date right after a purchase.
  */
 export async function swipeQuota(userId: string, now = new Date()) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { plan: true, planExpiresAt: true, bonusSwipes: true },
-  });
-  const unlimited = user ? hasUnlimited(user, now) : false;
-  // Step 1: load the swipes made in the last 24 hours, oldest first.
+  // Step 1: load the plan and the swipes made in the last 24 hours (oldest first) at the same time.
   const since = new Date(now.getTime() - WINDOW_MS);
-  const recent = unlimited
-    ? []
-    : await prisma.swipe.findMany({
-        where: { fromUser: userId, createdAt: { gte: since } },
-        orderBy: { createdAt: 'asc' },
-        select: { createdAt: true },
-        take: FREE_DAILY_SWIPES,
-      });
+  const [user, recentSwipes] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { plan: true, planExpiresAt: true, bonusSwipes: true },
+    }),
+    prisma.swipe.findMany({
+      where: { fromUser: userId, createdAt: { gte: since } },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+      take: FREE_DAILY_SWIPES,
+    }),
+  ]);
+  const unlimited = user ? hasUnlimited(user, now) : false;
+  const recent = unlimited ? [] : recentSwipes;
   // Step 2: combine free and bonus swipes.
   const q = quotaFrom({ unlimited, recentCount: recent.length, bonusSwipes: user?.bonusSwipes ?? 0 });
   const resetsAt = recent.length ? new Date(recent[0]!.createdAt.getTime() + WINDOW_MS) : null;
