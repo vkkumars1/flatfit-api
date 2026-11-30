@@ -23,7 +23,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const cursor = req.query.cursor as string | undefined;
     const key = cacheKey('discover', u.id, city ?? '', cursor ?? '');
 
-    let cached = cache.get<{ items: Card[]; filters: Filters }>(key);
+    let cached = cache.get<{ items: Card[]; filters: Filters; myCity: string | null }>(key);
     if (!cached) {
       const { me, filters, candidates } = await loadCandidatePool(u.id, city);
       if (!me) { res.json({ items: [], nextCursor: null, filters: {}, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES }); return; }
@@ -55,7 +55,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
       }
       // why: real people (e.g. a friend who just signed up) first, then demo flatmates; best fit first within each.
       items.sort((x, y) => Number(y.real) - Number(x.real) || (y.score - x.score) || x.userId.localeCompare(y.userId));
-      cached = { items, filters };
+      cached = { items, filters, myCity: me.profile!.city ?? null };
       cache.set(key, cached);
     }
 
@@ -64,6 +64,6 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const startIdx = cursor ? all.findIndex((x) => x.userId === cursor) + 1 : 0;
     const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, ...card }) => card);
     const nextCursor = startIdx + pageSize < all.length ? (page[page.length - 1]?.userId as string) : null;
-    res.json({ items: page, nextCursor, filters: cached.filters, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES });
+    res.json({ items: page, nextCursor, filters: cached.filters, myCity: cached.myCity, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES });
   } catch (e) { next(e); }
 }
