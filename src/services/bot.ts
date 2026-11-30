@@ -105,6 +105,8 @@ export function sendOpener(matchId: string, botId: string, toUserId: string): vo
 // Intents already answered per match, so a repeated question gets "like I said" framing.
 // ponytail: in-memory, lost on restart (harmless, only affects phrasing).
 const answeredByMatch = new Map<string, Set<string>>();
+const replyQueue = new Map<string, Promise<void>>();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Hook for postMessage: if the other side is a demo flatmate, read it, type, and reply like a person. */
 export async function maybeBotReply(matchId: string, otherId: string, toUserId: string, text: string): Promise<void> {
@@ -116,14 +118,20 @@ export async function maybeBotReply(matchId: string, otherId: string, toUserId: 
     cooking: bot.lifestyle?.cooking ?? true, pets: bot.lifestyle?.pets ?? false, smoking: bot.lifestyle?.smoking ?? false,
     drinking: bot.lifestyle?.drinking ?? false, early: (bot.lifestyle?.wakeTime ?? 420) <= 420,
     cleanliness: bot.lifestyle?.cleanliness ?? 4, guests: bot.lifestyle?.guestsLevel ?? 2, veg: (bot.lifestyle?.diet ?? '').toUpperCase() === 'VEG',
-    budgetMin: bot.profile?.budgetMin ?? 15000, budgetMax: bot.profile?.budgetMax ?? 30000,
+    budgetMin: 0, budgetMax: 0,
     seed: [...bot.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7),
   };
+  // why: demo profiles store a deliberately wide budget (so filters never hide them); talk about a realistic one.
+  persona.budgetMin = 12000 + (persona.seed % 6) * 2000;
+  persona.budgetMax = persona.budgetMin + 10000;
   const recent = await prisma.message.findMany({ where: { matchId }, orderBy: { createdAt: 'desc' }, take: 24, select: { senderId: true, text: true } });
   const history = recent.reverse().slice(0, -1).map((m) => ({ fromMe: m.senderId === otherId, text: m.text }));
 
-  // why: a person reads first, then starts typing a moment later.
-  setTimeout(() => emitRead(toUserId, matchId, otherId), 700 + Math.random() * 900);
+  // why: one reply at a time per chat, in order, like a person answering messages one after another.
+  const previous = replyQueue.get(matchId) ?? Promise.resolve();
+  const job = previous.then(async () => {
+  await sleep(700 + Math.random() * 900);
+  emitRead(toUserId, matchId, otherId); // a person reads first, then starts typing a moment later
   let lines = await llmReply(persona, history, text);
   if (!lines) {
     const answered = answeredByMatch.get(matchId) ?? new Set<string>();
@@ -132,7 +140,11 @@ export async function maybeBotReply(matchId: string, otherId: string, toUserId: 
     answeredByMatch.set(matchId, answered);
     lines = out.lines;
   }
-  setTimeout(() => void say(matchId, otherId, toUserId, lines!), 900 + Math.random() * 1400);
+  await sleep(600 + Math.random() * 1000);
+  await say(matchId, otherId, toUserId, lines);
+  }).catch((err) => logger.error({ err, matchId }, 'demo flatmate reply failed'));
+  replyQueue.set(matchId, job);
+  void job.finally(() => { if (replyQueue.get(matchId) === job) replyQueue.delete(matchId); });
 }
 
 /** Send one or more lines with a typing indicator sized to each line. */

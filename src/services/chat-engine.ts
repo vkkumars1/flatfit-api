@@ -110,7 +110,7 @@ const INTENTS: Intent[] = [
   { id: 'split', en: /\b(split|share (the )?(rent|bills|expenses)|50.?50|divide|equally)\b/i, hi: /\b(split|aadha|barabar|share kar)\b/i,
     reply: { en: ['50/50 on rent and bills works for me, we can use splitwise 🤝'], hi: ['rent aur bills 50/50 kar lenge, splitwise use kar lenge 🤝'] } },
   { id: 'deposit', en: /\b(deposit|advance|security)\b/i, hi: /\b(deposit|advance|security)\b/i,
-    reply: { en: [(c) => `deposit is ${c.life.deposit} months, we can split that too`], hi: [(c) => `deposit ${c.life.deposit} mahine ka hai, woh bhi split kar lenge`] } },
+    reply: { en: [(c) => c.p.hasFlat ? `deposit is ${c.life.deposit} months, we can split that too` : 'usually it’s 2 months around here, we’d split it'], hi: [(c) => c.p.hasFlat ? `deposit ${c.life.deposit} mahine ka hai, woh bhi split kar lenge` : 'yahan usually 2 mahine ka hota hai, split kar lenge'] } },
   { id: 'broker', en: /\b(broker|brokerage|nobroker|agent)\b/i, hi: /\b(broker|dalali|brokerage)\b/i,
     reply: { en: ['no broker, it’s directly with the owner 🙌', 'I’d rather avoid brokerage honestly, owner direct is best'], hi: ['broker nahi hai, seedha owner se 🙌', 'brokerage se bachna hai honestly, owner direct best hai'] } },
   { id: 'flat', en: /\b(flat|apartment|bhk|room|place|house|society|how big|size)\b/i, hi: /\b(flat|ghar|kamra|room|bhk|society|jagah)\b/i,
@@ -121,16 +121,16 @@ const INTENTS: Intent[] = [
     reply: { en: [(c) => `${c.life.area}, metro is about 10 mins walk 📍`, (c) => `around ${c.life.area}, close to markets and the metro`], hi: [(c) => `${c.life.area}, metro 10 min walk hai 📍`, (c) => `${c.life.area} ke paas, market aur metro dono paas hain`] },
     ask: { en: ['which area are you looking at?'], hi: ['tum kaunsa area dekh rahe ho?'] } },
   { id: 'amenities', en: /\b(wifi|internet|ac|air ?con|parking|lift|gym in|power backup|geyser|fridge|washing machine|furnished)\b/i, hi: /\b(wifi|internet|ac|parking|lift|power backup|geyser|fridge|washing machine)\b/i,
-    reply: { en: [(c) => `yes, wifi, ac in both rooms, fridge, washing machine and power backup${c.life.furnished ? ', all there' : ''} 👍 parking is available too`], hi: [(c) => `haan wifi, dono rooms mein ac, fridge, washing machine aur power backup sab hai 👍 parking bhi hai`] } },
+    reply: { en: [(c) => c.p.hasFlat ? 'yes, wifi, ac in both rooms, fridge, washing machine and power backup 👍 parking is there too' : 'no flat yet, but wifi and ac are non negotiable for me in whatever we take 😅'], hi: [(c) => c.p.hasFlat ? 'haan wifi, dono rooms mein ac, fridge, washing machine aur power backup sab hai 👍 parking bhi hai' : 'abhi flat nahi hai, but wifi aur ac toh chahiye hi jo bhi lenge 😅'] } },
   { id: 'maid', en: /\b(maid|house ?help|cleaning lady|didi|bai|cook (comes|for us|available)|is there a cook)\b/i, hi: /\b(maid|bai|didi|khana banane wali|safai wali|cook (hai|rakha|aata|aati))\b/i,
-    reply: { en: [(c) => `there’s a maid for cleaning ${c.life.cook ? 'and a cook for dinner' : ''}, around 3k each per month`.replace('  ', ' ')], hi: [(c) => `safai ke liye didi aati hain${c.life.cook ? ' aur dinner ke liye cook bhi' : ''}, har ek ka around 3k mahina`] } },
+    reply: { en: [(c) => c.p.hasFlat ? `there’s a maid for cleaning${c.life.cook ? ' and a cook for dinner' : ''}, around 3k each per month` : 'we can keep a maid for cleaning, usually around 3k a month split'], hi: [(c) => c.p.hasFlat ? `safai ke liye didi aati hain${c.life.cook ? ' aur dinner ke liye cook bhi' : ''}, har ek ka around 3k mahina` : 'safai ke liye didi rakh lenge, 3k ke aas paas mahina split kar lenge'] } },
   { id: 'bills', en: /\b(bill|bills|electricity|light bill|utilities|maintenance)\b/i, hi: /\b(bill|bijli|light ka bill|maintenance)\b/i,
-    reply: { en: ['electricity is separate, usually 1.5 to 3k each depending on ac use ⚡', 'bills we split equally, maintenance is included in rent'], hi: ['bijli alag hai, ac pe depend karta hai, 1.5 se 3k each ⚡', 'bills barabar split, maintenance rent mein included hai'] } },
+    reply: { en: ['electricity is usually 1.5 to 3k each depending on ac use ⚡', 'bills we split equally, simple'], hi: ['bijli usually 1.5 se 3k each, ac pe depend karta hai ⚡', 'bills barabar split, simple'] } },
   { id: 'move', en: /\b(move in|moving|shift|when (can|do) you|available from|start date|from when)\b/i, hi: /\b(shift|kab se|kab tak|move|kab aa)\b/i,
     reply: { en: [(c) => c.p.hasFlat ? 'room is free from next month, the 1st works best 🗓️' : 'I want to move in by early next month 🗓️'], hi: [(c) => c.p.hasFlat ? 'room next month se khali hai, 1 tareekh best rahegi 🗓️' : 'next month ki shuruaat tak shift hona hai 🗓️'] },
     ask: { en: ['when are you planning to move?'], hi: ['tum kab shift karna chahte ho?'] } },
   { id: 'lease', en: /\b(lease|agreement|contract|lock.?in|notice period|how long)\b/i, hi: /\b(lease|agreement|lock in|notice)\b/i,
-    reply: { en: ['11 month agreement, 1 month notice period, pretty standard'], hi: ['11 mahine ka agreement hai, 1 mahina notice, normal sa hai'] } },
+    reply: { en: [(c) => c.p.hasFlat ? '11 month agreement, 1 month notice period, pretty standard' : 'an 11 month agreement is fine with me, I plan to stay at least a year'], hi: [(c) => c.p.hasFlat ? '11 mahine ka agreement hai, 1 mahina notice, normal sa hai' : '11 mahine ka agreement theek hai, kam se kam ek saal rukna hai'] } },
   { id: 'visit', en: /\b(visit|see the (flat|place|room)|come over|check (it|the place) out|meet (up|this|on|at|tomorrow|today|sometime)|let'?s meet|can we meet|coffee|catch up)\b/i, hi: /\b(milte|milo|milna|dekhne aa|flat dekh|chai pe|coffee)\b/i,
     reply: { en: ['sure! this saturday around 11? we can grab coffee after ☕', 'yes let’s do it, weekend works best for me 🙌'], hi: ['haan pakka! saturday 11 baje? baad mein coffee bhi ☕', 'bilkul, weekend best rahega mere liye 🙌'] } },
   { id: 'call', en: /\b(call|number|whatsapp|phone|contact|insta|instagram)\b/i, hi: /\b(call|number|whatsapp|phone|insta)\b/i,
@@ -268,6 +268,8 @@ export function composeChatReply(text: string, p: Persona, opts: { history?: str
   if (chosen.some((i) => i.id === 'visit')) chosen = chosen.filter((i) => i.id !== 'weekend');
   // "how much is the deposit" is about the deposit, not the general budget
   if (chosen.some((i) => i.id === 'deposit' || i.id === 'bills' || i.id === 'maid')) chosen = chosen.filter((i) => i.id !== 'budget');
+  // "which company do you work at" is about the company, the job line would repeat it
+  if (chosen.some((i) => i.id === 'company')) chosen = chosen.filter((i) => i.id !== 'job');
 
   const lines: string[] = [];
   if (substantive.length && hits.some((i) => i.id === 'greet')) lines.push(lang === 'hi' ? 'hey 😄' : 'hey 😄');
