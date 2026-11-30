@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { loadCandidatePool, budgetWindow } from '../repositories/discover.js';
 import { computeScore, reasons } from '../services/matching.js';
 import { cache, cacheKey } from '../lib/cache.js';
-import { swipesLeft, FREE_DAILY_SWIPES } from '../lib/limits.js';
+import { swipeQuota, FREE_DAILY_SWIPES } from '../lib/limits.js';
 import { isBotPhone } from '../services/bot.js';
 import type { Filters } from '../validators/me.js';
 
@@ -26,7 +26,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     let cached = cache.get<{ items: Card[]; filters: Filters; myCity: string | null }>(key);
     if (!cached) {
       const { me, filters, candidates } = await loadCandidatePool(u.id, city);
-      if (!me) { res.json({ items: [], nextCursor: null, filters: {}, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES }); return; }
+      if (!me) { const q = await swipeQuota(u.id); res.json({ items: [], nextCursor: null, filters: {}, swipesLeft: q.left, resetsAt: q.resetsAt, dailyLimit: FREE_DAILY_SWIPES }); return; }
       // why: budget overlap uses the filter window when one is chosen, else my own budget from onboarding.
       const [minB, maxB] = budgetWindow(filters.budget) ?? [me.profile!.budgetMin ?? 0, me.profile!.budgetMax ?? 1_000_000];
       const a = { ...me.lifestyle!, city: me.profile!.city, budgetMin: me.profile!.budgetMin, budgetMax: me.profile!.budgetMax };
@@ -68,6 +68,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const startIdx = cursor ? all.findIndex((x) => x.userId === cursor) + 1 : 0;
     const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, ...card }) => card);
     const nextCursor = startIdx + pageSize < all.length ? (page[page.length - 1]?.userId as string) : null;
-    res.json({ items: page, nextCursor, filters: cached.filters, myCity: cached.myCity, swipesLeft: await swipesLeft(u.id), dailyLimit: FREE_DAILY_SWIPES });
+    const quota = await swipeQuota(u.id);
+    res.json({ items: page, nextCursor, filters: cached.filters, myCity: cached.myCity, swipesLeft: quota.left, resetsAt: quota.resetsAt, dailyLimit: FREE_DAILY_SWIPES });
   } catch (e) { next(e); }
 }

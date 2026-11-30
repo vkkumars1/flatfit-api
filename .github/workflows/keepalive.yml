@@ -1,14 +1,32 @@
 name: keepalive
+
+# Once a day: wake the Render API (its /health also queries Postgres, which keeps the Supabase free project
+# from pausing after 7 idle days) and load the Vercel frontend. Override URLs with repo variables
+# BACKEND_URL / FRONTEND_URL (Settings > Secrets and variables > Actions > Variables).
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    - cron: '30 2 * * *' # 08:00 IST daily
   workflow_dispatch:
+
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BACKEND_URL: ${{ vars.BACKEND_URL || 'https://flatfit-api-1.onrender.com' }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL || 'https://flatmate-five-zeta.vercel.app' }}
     steps:
-      - name: hit health
+      - name: Wake Render API + Supabase (retries through cold start)
         run: |
-          code=$(curl -s -o /dev/null -w "%{http_code}" "${{ secrets.BACKEND_URL }}/health")
-          echo "status $code"
-          if [ "$code" != "200" ]; then exit 1; fi
+          for attempt in 1 2 3 4 5 6; do
+            body=$(curl -s -m 90 -w ' HTTP%{http_code}' "$BACKEND_URL/health" || true)
+            echo "attempt $attempt: $body"
+            case "$body" in *'"db":true'*HTTP200) echo "backend + database awake"; exit 0;; esac
+            sleep 20
+          done
+          echo "::error::backend did not become healthy at $BACKEND_URL/health"; exit 1
+      - name: Load Vercel frontend
+        run: |
+          code=$(curl -s -o /dev/null -m 60 -w '%{http_code}' "$FRONTEND_URL/")
+          echo "frontend status $code"
+          [ "$code" = "200" ] || { echo "::error::frontend returned $code"; exit 1; }

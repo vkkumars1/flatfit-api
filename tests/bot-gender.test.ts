@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { normGender, isBinaryGender } from '../src/lib/gender.js';
-import { composeReply, isHinglish } from '../src/services/bot.js';
+import { composeChatReply, isHinglish, lifeOf, type Persona } from '../src/services/chat-engine.js';
 
-const facts = { first: 'Arjun', job: 'Backend developer', city: 'Pune', cooking: true, pets: false, early: true };
-const replyFor = (t: string) => composeReply(t, facts).join(' ');
+const neel: Persona = {
+  first: 'Neel', female: false, city: 'Gurugram', job: 'Mechanical engineer', hasFlat: true, cooking: true, pets: false,
+  smoking: false, drinking: false, early: true, cleanliness: 4, guests: 2, veg: true, budgetMin: 15000, budgetMax: 30000, seed: 42,
+};
+const sneha: Persona = { ...neel, first: 'Sneha', female: true, job: 'Software engineer', hasFlat: false, seed: 7 };
+const reply = (t: string, p = neel, hour = 14) => composeChatReply(t, p, { hour, rand: () => 0.99 }); // rand 0.99: no typos/follow-ups, deterministic
+const text = (t: string, p = neel, hour = 14) => reply(t, p, hour).lines.join(' ');
 
 describe('normGender', () => {
   it('maps UI and seed spellings to one canonical value', () => {
@@ -15,31 +20,72 @@ describe('normGender', () => {
   });
 });
 
-describe('buddy replyFor', () => {
-  it('answers the topic before the greeting', () => {
-    expect(replyFor('hey! what is your budget?')).toMatch(/budget|rent|15-30k|50\/50/i);
-  });
-  it('never uses em dashes', () => {
-    for (let i = 0; i < 50; i++) expect(replyFor('hey, what is your budget and do you cook?')).not.toMatch(/[—–]/);
-  });
-  it('always returns something with an emoji', () => {
-    for (const t of ['hello', 'do you cook?', 'random words', '😂']) expect(replyFor(t)).toMatch(/\p{Extended_Pictographic}/u);
+describe('language detection', () => {
+  it('detects Hinglish vs English', () => {
+    for (const t of ['kya haal hai bhai', 'tum khana banate ho?', 'kya krte ho', 'kitna budget hain', 'kya kr rhe ho']) expect(isHinglish(t)).toBe(true);
+    for (const t of ['do you cook?', 'what is your budget?', 'where is your office', 'hey']) expect(isHinglish(t)).toBe(false);
   });
 });
 
-describe('language mirroring', () => {
-  it('detects Hinglish vs English', () => {
-    expect(isHinglish('kya haal hai bhai')).toBe(true);
-    expect(isHinglish('tum khana banate ho?')).toBe(true);
-    expect(isHinglish('do you cook?')).toBe(false);
-    expect(isHinglish('what is your budget?')).toBe(false);
+describe('demo flatmate answers every kind of flat conversation', () => {
+  // [message, intent we expect to be answered]
+  const cases: [string, string][] = [
+    ['what do you do?', 'job'], ['kya krte ho', 'job'], ['which company?', 'company'],
+    ['what are you doing', 'doing_now'], ['kya kr rhe ho', 'doing_now'],
+    ['how are you?', 'how_are_you'], ['kaise ho', 'how_are_you'],
+    ['what is your budget?', 'budget'], ['kitna budget hain', 'budget'], ['how much is the rent', 'budget'],
+    ['where is your office', 'office'], ['office kahan hai', 'office'], ['do you wfh', 'wfh'],
+    ['how big is the flat', 'flat'], ['flat kaisa hai', 'flat'], ['which area is it in', 'area'],
+    ['is there wifi and ac?', 'amenities'], ['is there a maid', 'maid'], ['how much is the deposit', 'deposit'],
+    ['any brokerage?', 'broker'], ['electricity bill?', 'bills'], ['when can I move in', 'move'], ['kab shift kar sakte hai', 'move'],
+    ['lease kitne ka hai', 'lease'], ['can we meet this weekend', 'visit'], ['send pics of the flat', 'photos'],
+    ['where are you from?', 'hometown'], ['kahan se ho', 'hometown'], ['do you cook?', 'food'], ['tum khana banate ho?', 'food'],
+    ['are you veg?', 'diet'], ['how clean are you', 'clean'], ['what is your routine', 'schedule'], ['gym jaate ho?', 'gym'],
+    ['what do you do on weekends', 'weekend'], ['do you smoke', 'smoke'], ['do you drink', 'drink'],
+    ['friends coming over ok?', 'guests'], ['do you have pets', 'pets'], ['are you a bot?', 'bot'],
+    ['thanks!', 'thanks'], ['ok bye', 'bye'],
+  ];
+  it.each(cases)('"%s" -> %s', (message, intent) => {
+    const r = reply(message);
+    expect(r.intents).toContain(intent);
+    expect(r.lines.length).toBeGreaterThan(0);
   });
-  it('replies in Hinglish with gendered verbs resolved', () => {
-    const female = { ...facts, female: true };
-    for (let i = 0; i < 30; i++) {
-      const r = composeReply('yaar tum khana banati ho kya?', female).join(' ');
-      expect(r).not.toMatch(/\b[a-z]+\/[a-z]+\b/i);         // no "karta/karti" leftovers
-      expect(r).toMatch(/hai|hoon|yaar|mujhe|main|tum|kar|bana|order/i);
+
+  it('replies in the language it was asked in', () => {
+    expect(text('kitna budget hain')).toMatch(/budget|share|rent|hai/);
+    expect(text('kitna budget hain')).toMatch(/\b(hai|hoon|ka|se|mein)\b/);
+    expect(text('what is your budget?')).not.toMatch(/\b(hai|hoon|mein)\b/);
+  });
+
+  it('time-of-day aware "what are you doing"', () => {
+    expect(text('kya kr rhe ho', neel, 7)).toMatch(/gym|utha|chai/);
+    expect(text('kya kr rhe ho', neel, 11)).toMatch(/office|meeting/);
+    expect(text('what are you doing', neel, 23)).toMatch(/netflix|chill/);
+  });
+
+  it('resolves gendered Hindi verbs, never leaves "karta/karti"', () => {
+    for (const p of [neel, sneha]) for (const m of ['kya kr rhe ho', 'tum khana banate ho?', 'safai kaisi hai', 'kaise ho', 'routine kya hai']) {
+      for (let i = 0; i < 20; i++) expect(composeChatReply(m, p, { hour: 20 }).lines.join(' ')).not.toMatch(/\b[a-z]+\/[a-z]+\b/i);
     }
+    expect(text('kaise ho', sneha)).toMatch(/gayi|hoon/);
+  });
+
+  it('never uses em or en dashes', () => {
+    for (let i = 0; i < 200; i++) {
+      const m = ['hey what do you do and what is your budget?', 'kya krte ho aur kitna budget hai', 'flat kaisa hai', 'random words here'][i % 4]!;
+      expect(composeChatReply(m, i % 2 ? neel : sneha).lines.join(' ')).not.toMatch(/[—–]/);
+    }
+  });
+
+  it('keeps facts consistent within a persona', () => {
+    const life = lifeOf(neel);
+    expect(text('where is your office')).toContain(life.office);
+    expect(text('which company?')).toContain(life.company);
+    expect(lifeOf(neel)).toEqual(life);
+  });
+
+  it('a repeated question gets acknowledged instead of a robotic repeat', () => {
+    const r = composeChatReply('what is your budget?', neel, { answered: new Set(['budget']), rand: () => 0.1, hour: 14 });
+    expect(r.lines.join(' ')).toMatch(/like I said/);
   });
 });

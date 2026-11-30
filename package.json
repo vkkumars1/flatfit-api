@@ -23,6 +23,7 @@
     "postman": "newman run postman/flatfit.postman_collection.json --env-var baseUrl=$BASE_URL"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@prisma/client": "^5.22.0",
     "@supabase/supabase-js": "^2.45.4",
     "bcryptjs": "^2.4.3",

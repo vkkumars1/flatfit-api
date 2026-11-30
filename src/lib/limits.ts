@@ -1,20 +1,27 @@
 import { prisma } from './prisma.js';
 
-/** Free plan gets this many swipes per day (IST); VERIFIED / BOOST are unlimited. */
+/** Free plan: this many new swipes in any rolling 24 hours. VERIFIED / BOOST are unlimited. */
 export const FREE_DAILY_SWIPES = 10;
+const WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** Midnight in India (UTC+5:30), since every user is in an Indian city. */
-export function startOfDayIST(now = new Date()): Date {
-  const IST_MS = 330 * 60_000;
-  const ist = new Date(now.getTime() + IST_MS);
-  ist.setUTCHours(0, 0, 0, 0);
-  return new Date(ist.getTime() - IST_MS);
+/**
+ * Remaining free swipes right now, plus when the next one frees up (24h after the oldest swipe in the window).
+ * `left` is null for unlimited plans. Plan is read from the DB because the JWT can be stale after an upgrade.
+ */
+export async function swipeQuota(userId: string, now = new Date()): Promise<{ left: number | null; resetsAt: Date | null }> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
+  if (user?.plan !== 'FREE') return { left: null, resetsAt: null };
+  const since = new Date(now.getTime() - WINDOW_MS);
+  const recent = await prisma.swipe.findMany({
+    where: { fromUser: userId, createdAt: { gte: since } },
+    orderBy: { createdAt: 'asc' }, select: { createdAt: true }, take: FREE_DAILY_SWIPES,
+  });
+  const left = Math.max(0, FREE_DAILY_SWIPES - recent.length);
+  const resetsAt = recent.length ? new Date(recent[0]!.createdAt.getTime() + WINDOW_MS) : null;
+  return { left, resetsAt };
 }
 
-/** Remaining swipes today, or null when the plan is unlimited. Plan is read from the DB (JWT can be stale after an upgrade). */
+/** Back-compat helper for callers that only need the number. */
 export async function swipesLeft(userId: string): Promise<number | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
-  if (user?.plan !== 'FREE') return null;
-  const used = await prisma.swipe.count({ where: { fromUser: userId, createdAt: { gte: startOfDayIST() } } });
-  return Math.max(0, FREE_DAILY_SWIPES - used);
+  return (await swipeQuota(userId)).left;
 }
