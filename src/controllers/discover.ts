@@ -53,8 +53,12 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           real: !isBotPhone(c.phone),
         });
       }
-      // why: real people (e.g. a friend who just signed up) first, then demo flatmates; best fit first within each.
-      items.sort((x, y) => Number(y.real) - Number(x.real) || (y.score - x.score) || x.userId.localeCompare(y.userId));
+      // why: interleave real people and demo flatmates (real first), best fit first within each group, so a friend
+      // who just signed up is on top and a demo flatmate is never more than a swipe away within the 10 free swipes.
+      const byFit = (x: Card, y: Card) => (y.score - x.score) || x.userId.localeCompare(y.userId);
+      const real = items.filter((c) => c.real).sort(byFit), demo = items.filter((c) => !c.real).sort(byFit);
+      items.length = 0;
+      for (let i = 0; i < Math.max(real.length, demo.length); i++) { if (real[i]) items.push(real[i]); if (demo[i]) items.push(demo[i]); }
       cached = { items, filters, myCity: me.profile!.city ?? null };
       cache.set(key, cached);
     }

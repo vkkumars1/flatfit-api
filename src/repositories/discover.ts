@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma.js';
 import { normGender, isBinaryGender } from '../lib/gender.js';
-import { ensureDemoPool, DEMO_POOL_SIZE } from '../services/bot.js';
+import { ensureDemoPool } from '../services/bot.js';
 import type { Filters } from '../validators/me.js';
 
 /** Turns the saved filter drawer choice into a budget window, or null for "any budget". */
@@ -34,12 +34,9 @@ export async function loadCandidatePool(userId: string, cityOverride?: string) {
   const genderWhere = isBinaryGender(g) ? { gender: { in: genderAliases(g) } } : {};
   const excluded = Array.from(new Set<string>([userId, ...blocks.map((b) => b.blockedId), ...blockedBy.map((b) => b.blockerId), ...swipes.map((s) => s.toUser)]));
 
-  // why: a thin deck (new city, few signups) gets topped up with demo flatmates so swiping always has cards.
+  // why: every deck carries the demo flatmates (cheap idempotent check), so the 1-minute demo match always has someone to land on.
   const poolCity = city ?? me.profile.city;
-  if (poolCity && isBinaryGender(g)) {
-    const available = await prisma.user.count({ where: { id: { notIn: excluded }, profile: { city: poolCity }, ...genderWhere } });
-    if (available < DEMO_POOL_SIZE) await ensureDemoPool(poolCity, g as 'male' | 'female');
-  }
+  if (poolCity && isBinaryGender(g)) await ensureDemoPool(poolCity, g as 'male' | 'female');
 
   const candidates = await prisma.user.findMany({
     where: {
