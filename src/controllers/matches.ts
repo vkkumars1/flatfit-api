@@ -36,7 +36,7 @@ export async function listMatches(req: Request, res: Response, next: NextFunctio
       return {
         matchId: m.id,
         otherUser: {
-          id: other?.id, name: other?.name, age: other?.dob ? Math.floor((Date.now() - new Date(other.dob).getTime()) / (365.25*86400000)) : null,
+          id: other?.id, name: other?.name, gender: other?.gender ?? null, age: other?.dob ? Math.floor((Date.now() - new Date(other.dob).getTime()) / (365.25*86400000)) : null,
           city: other?.profile?.city, occupation: other?.profile?.occupation, avatar: other?.profile?.photos?.[0] ?? null,
         },
         score: m.score,

@@ -24,7 +24,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           const r = reasons(breakdown);
           const age = c.dob ? Math.floor((Date.now() - new Date(c.dob).getTime()) / (365.25 * 86400000)) : null;
           return {
-            userId: c.id, name: c.name, age, city: c.profile!.city,
+            userId: c.id, name: c.name, gender: c.gender, age, city: c.profile!.city,
             photos: c.profile!.photos, score, topReasons: r.top,
             lifestyleChips: [
               { label: 'Cleanliness', same: a.cleanliness === b.cleanliness },
