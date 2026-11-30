@@ -81,3 +81,8 @@ export function broadcastDiscoverRefresh(userId: string): void {
 export function emitRead(toUserId: string, matchId: string, byUserId: string): void {
   ioRef?.to(`user:${toUserId}`).emit('read', { matchId, by: byUserId });
 }
+
+/** Agreement changed (accepted by the other side). */
+export function emitAgreement(toUserId: string, agreement: unknown): void {
+  ioRef?.to(`user:${toUserId}`).emit('agreement', agreement);
+}

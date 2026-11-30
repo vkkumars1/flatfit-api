@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { NotFound } from '../lib/errors.js';
+import { isBotPhone } from '../services/bot.js';
+import { emitAgreement } from '../sockets/index.js';
 
 async function assertMember(matchId: string, userId: string) {
   const m = await prisma.match.findUnique({ where: { id: matchId } });
@@ -38,8 +40,13 @@ export async function acceptAgreement(req: Request, res: Response, next: NextFun
     if (!a) throw NotFound('Agreement not found');
     const match = a.match;
     if (match.userA !== u.id && match.userB !== u.id) throw NotFound('Agreement not found');
+    const otherId = match.userA === u.id ? match.userB : match.userA;
     const patch: any = match.userA === u.id ? { acceptedByA: true } : { acceptedByB: true };
+    // why: demo flatmates are always happy with the house rules, so the demo can reach "officially flatmates".
+    const other = await prisma.user.findUnique({ where: { id: otherId }, select: { phone: true } });
+    if (isBotPhone(other?.phone)) Object.assign(patch, { acceptedByA: true, acceptedByB: true });
     const out = await prisma.agreement.update({ where: { id: a.id }, data: patch });
+    emitAgreement(otherId, out); // the other phone updates its status (and celebrates when both accepted)
     res.json(out);
   } catch (e) { next(e); }
 }
