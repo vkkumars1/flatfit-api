@@ -63,7 +63,6 @@ All list endpoints return `{ items, nextCursor }`. `cursor` is opaque; default p
 | GET | `/blocks` | bearer |
 | POST | `/blocks` | bearer |
 | DELETE | `/blocks/:userId` | bearer |
-| POST | `/verify/selfie` | bearer |
 | POST | `/payments/order` | bearer |
 | POST | `/payments/webhook` | signature |
 | POST | `/payments/mock-confirm` | bearer + DEMO_MODE |

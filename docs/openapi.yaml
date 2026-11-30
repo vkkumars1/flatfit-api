@@ -306,10 +306,6 @@ paths:
       summary: Unblock
       parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
       responses: { '204': { description: No Content } }
-  /verify/selfie:
-    post:
-      summary: Submit selfie path to private bucket (status=PENDING)
-      responses: { '202': { description: Pending review } }
   /payments/order:
     post:
       summary: Create Razorpay order (or mock fake when PAYMENTS_MODE=mock)

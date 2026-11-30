@@ -42,16 +42,6 @@ function pick<T>(arr: T[]): T { return arr[Math.floor(rng() * arr.length)]!; }
 function rand(a: number, b: number): number { return a + Math.floor(rng() * (b - a + 1)); }
 function iso(y: number, m: number, d: number): Date { return new Date(Date.UTC(y, m - 1, d)); }
 
-function portraitUrls(gender: string, seed: number, count = 3): string[] {
-  const folder = gender === 'female' ? 'women' : gender === 'male' ? 'men' : (seed % 2 === 0 ? 'women' : 'men');
-  const out: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const idx = (seed * 7 + i * 11) % 99;
-    out.push(`https://randomuser.me/api/portraits/${folder}/${idx}.jpg`);
-  }
-  return out;
-}
-
 function roomPhotos(seed: number, count = 2): string[] {
   const out: string[] = [];
   for (let i = 0; i < count; i++) {
@@ -79,7 +69,7 @@ async function profile(userId: string, gender: string, city: string, mode: Mode,
   const bmax = bmin + rand(4, 12) * 1000;
   return prisma.profile.upsert({
     where: { userId },
-    update: { photos: portraitUrls(gender, seed) },
+    update: { photos: [] },
     create: {
       userId,
       bio: `Hi, I'm looking for a clean, respectful flatmate in ${city}. I enjoy ${pick(['books','music','running','coding','cooking','hiking'])} and keep common areas tidy.`,
@@ -89,7 +79,7 @@ async function profile(userId: string, gender: string, city: string, mode: Mode,
       moveInDate: iso(2026, 12, rand(1, 28)),
       occupation: pick(OCCUPATIONS),
       mode,
-      photos: portraitUrls(gender, seed),
+      photos: [], // why: no stock faces; the frontend renders a cute avatar until the user uploads a photo
     },
   });
 }

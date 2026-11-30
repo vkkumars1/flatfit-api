@@ -1,4 +1,6 @@
 import { prisma } from '../lib/prisma.js';
+import { normGender, isBinaryGender } from '../lib/gender.js';
+import { BOT_PHONE_PREFIX } from '../services/bot.js';
 
 // why: a single query grabs every piece the matching engine needs.
 export async function loadCandidatePool(userId: string, city?: string) {
@@ -16,10 +18,20 @@ export async function loadCandidatePool(userId: string, city?: string) {
     where: {
       id: { notIn: Array.from(excluded) },
       profile: { city: city ?? me.profile.city },
+      // why: strict same-gender deck (product rule); bots only arrive via the timed bot match.
+      ...(isBinaryGender(normGender(me.gender)) ? { gender: { in: genderAliases(normGender(me.gender)) } } : {}),
+      NOT: { phone: { startsWith: BOT_PHONE_PREFIX } },
     },
+    // why: newest profiles first so a friend who just signed up shows up at the top of the deck.
+    orderBy: { createdAt: 'desc' },
     include: { profile: true, lifestyle: true, dealBreakers: true },
     take: 200,
   });
 
   return { me, candidates };
+}
+
+// why: older rows may still hold "Man"/"Woman"; match both spellings until scripts/normalize-gender-avatars.ts has run.
+function genderAliases(g: string): string[] {
+  return g === 'male' ? ['male', 'Male', 'Man', 'man'] : ['female', 'Female', 'Woman', 'woman'];
 }

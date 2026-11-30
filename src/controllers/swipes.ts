@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { cache } from '../lib/cache.js';
+import { invalidateDiscover } from '../lib/cache.js';
+import { scheduleBotMatch } from '../services/bot.js';
 import { computeScore } from '../services/matching.js';
 import { emitMatchEvent } from '../sockets/index.js';
 
@@ -41,8 +42,9 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
       return { matched, matchId };
     });
 
-    // Invalidate discover cache for this user.
-    for (const k of cache.keys()) if (k.startsWith(`discover:${u.id}:`)) cache.del(k);
+    invalidateDiscover(u.id);
+    // why: demo flow, a same-gender buddy matches ~1 min after the user starts swiping.
+    scheduleBotMatch(u.id);
 
     if (result.matched && result.matchId) emitMatchEvent(u.id, toUserId, result.matchId);
     res.json(result);

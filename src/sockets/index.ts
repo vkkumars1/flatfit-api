@@ -59,3 +59,20 @@ export function emitMatchEvent(aUserId: string, bUserId: string, matchId: string
   ioRef.to(`user:${aUserId}`).emit('match', { matchId, with: bUserId });
   ioRef.to(`user:${bUserId}`).emit('match', { matchId, with: aUserId });
 }
+
+/** Server-originated typing indicator (used by the demo buddy). */
+export function emitTyping(toUserId: string, matchId: string, fromUserId: string): void {
+  ioRef?.to(`user:${toUserId}`).emit('typing', { matchId, userId: fromUserId });
+}
+
+/** Tell both sides a block/unblock happened so lists, decks and chats update instantly. */
+export function emitBlockChange(blockerId: string, blockedId: string, blocked: boolean): void {
+  const event = blocked ? 'blocked' : 'unblocked';
+  ioRef?.to(`user:${blockerId}`).emit(event, { blockerId, blockedId });
+  ioRef?.to(`user:${blockedId}`).emit(event, { blockerId, blockedId });
+}
+
+/** A profile changed somewhere: every open deck should refetch (cheap, decks are cached per user). */
+export function broadcastDiscoverRefresh(userId: string): void {
+  ioRef?.emit('discover:refresh', { userId });
+}

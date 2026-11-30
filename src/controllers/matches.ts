@@ -2,8 +2,15 @@ import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { computeScore, reasons } from '../services/matching.js';
 import { stripHtml } from '../lib/sanitize.js';
-import { NotFound } from '../lib/errors.js';
+import { NotFound, Forbidden } from '../lib/errors.js';
+import { maybeBotReply } from '../services/bot.js';
 import { emitMessage } from '../sockets/index.js';
+
+/** Ids this user blocked or was blocked by: those matches disappear from both sides. */
+async function blockedIds(userId: string): Promise<Set<string>> {
+  const rows = await prisma.block.findMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] } });
+  return new Set(rows.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)));
+}
 
 async function assertMember(matchId: string, userId: string) {
   const m = await prisma.match.findUnique({ where: { id: matchId } });
@@ -20,7 +27,9 @@ export async function listMatches(req: Request, res: Response, next: NextFunctio
       include: { messages: { orderBy: { createdAt: 'desc' }, take: 1 } },
       take: 50,
     });
-    const items = await Promise.all(matches.map(async (m) => {
+    const hidden = await blockedIds(u.id);
+    const visible = matches.filter((m) => !hidden.has(m.userA === u.id ? m.userB : m.userA));
+    const items = await Promise.all(visible.map(async (m) => {
       const otherId = m.userA === u.id ? m.userB : m.userA;
       const other = await prisma.user.findUnique({ where: { id: otherId }, include: { profile: true } });
       const unread = await prisma.message.count({ where: { matchId: m.id, senderId: otherId, readAt: null } });
@@ -76,10 +85,12 @@ export async function postMessage(req: Request, res: Response, next: NextFunctio
   try {
     const u = (req as any).user;
     const match = await assertMember(req.params.id!, u.id);
+    const otherId = match.userA === u.id ? match.userB : match.userA;
+    if ((await blockedIds(u.id)).has(otherId)) throw Forbidden('You can’t message this person');
     const text = stripHtml(String((req.body as any).text)).slice(0, 1000);
     const msg = await prisma.message.create({ data: { matchId: match.id, senderId: u.id, text } });
-    const otherId = match.userA === u.id ? match.userB : match.userA;
     emitMessage(otherId, msg);
+    void maybeBotReply(match.id, otherId, u.id, text);
     res.json(msg);
   } catch (e) { next(e); }
 }

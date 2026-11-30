@@ -6,6 +6,8 @@ import { supabase, ALLOWED_MIME, MAX_UPLOAD_BYTES } from '../lib/supabase.js';
 import { env } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from '../lib/errors.js';
+import { invalidateDiscover } from '../lib/cache.js';
+import { broadcastDiscoverRefresh } from '../sockets/index.js';
 import { logger } from '../lib/logger.js';
 
 export async function getMe(req: Request, res: Response, next: NextFunction) {
@@ -44,6 +46,7 @@ export async function putProfile(req: Request, res: Response, next: NextFunction
     };
     await prisma.user.update({ where: { id: u.id }, data: { name: body.name, gender: body.gender, dob: new Date(body.dob) } });
     await prisma.profile.upsert({ where: { userId: u.id }, update: data, create: { userId: u.id, ...data } });
+    invalidateDiscover(); broadcastDiscoverRefresh(u.id); // why: friend who just finished onboarding appears in open decks immediately
     res.json({ ok: true });
   } catch (e) { next(e); }
 }
@@ -53,6 +56,7 @@ export async function putLifestyle(req: Request, res: Response, next: NextFuncti
     const u = (req as any).user;
     const data = req.body;
     await prisma.lifestyle.upsert({ where: { userId: u.id }, update: data, create: { userId: u.id, ...data } });
+    invalidateDiscover(); broadcastDiscoverRefresh(u.id);
     res.json({ ok: true });
   } catch (e) { next(e); }
 }

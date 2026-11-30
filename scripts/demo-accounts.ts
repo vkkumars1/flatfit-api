@@ -46,11 +46,7 @@ const DEMO: DemoSpec[] = [
     budgetMin: 18000,
     budgetMax: 28000,
     mode: Mode.NEEDS_FLAT,
-    photos: [
-      'https://randomuser.me/api/portraits/men/33.jpg',
-      'https://randomuser.me/api/portraits/men/44.jpg',
-      'https://randomuser.me/api/portraits/men/55.jpg',
-    ],
+    photos: [],
     lifestyle: {
       sleepTime: 23 * 60,
       wakeTime: 6 * 60 + 30,
@@ -81,11 +77,7 @@ const DEMO: DemoSpec[] = [
     budgetMin: 20000,
     budgetMax: 32000,
     mode: Mode.NEEDS_FLAT,
-    photos: [
-      'https://randomuser.me/api/portraits/women/22.jpg',
-      'https://randomuser.me/api/portraits/women/33.jpg',
-      'https://randomuser.me/api/portraits/women/44.jpg',
-    ],
+    photos: [],
     lifestyle: {
       sleepTime: 23 * 60 + 30,
       wakeTime: 7 * 60,
@@ -113,11 +105,7 @@ const DEMO: DemoSpec[] = [
     budgetMin: 22000,
     budgetMax: 35000,
     mode: Mode.NEEDS_FLAT,
-    photos: [
-      'https://randomuser.me/api/portraits/men/11.jpg',
-      'https://randomuser.me/api/portraits/men/22.jpg',
-      'https://randomuser.me/api/portraits/men/77.jpg',
-    ],
+    photos: [],
     lifestyle: {
       sleepTime: 22 * 60 + 30,
       wakeTime: 6 * 60,

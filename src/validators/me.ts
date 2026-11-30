@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normGender } from '../lib/gender.js';
 
 // why: accept both frontend kebab-case and backend enum form of mode.
 const mode = z.union([z.enum(['HAS_FLAT', 'NEEDS_FLAT']), z.enum(['have-flat', 'need-flat'])])
@@ -6,7 +7,7 @@ const mode = z.union([z.enum(['HAS_FLAT', 'NEEDS_FLAT']), z.enum(['have-flat', '
 
 export const profileSchema = z.object({
   name: z.string().min(2).max(80),
-  gender: z.string().min(1),
+  gender: z.string().min(1).transform(normGender),
   dob: z.string().datetime().or(z.string().min(4)),
   city: z.string().min(2).max(80),
   bio: z.string().max(400).default(''),
