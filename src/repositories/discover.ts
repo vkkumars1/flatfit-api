@@ -42,8 +42,6 @@ export async function loadCandidatePool(userId: string, cityOverride?: string) {
     where: {
       id: { notIn: excluded },
       ...(city ? { profile: { city } } : { profile: { isNot: null } }),
-      // why: legacy timer bots (pre demo pool) stay out of decks until scripts/cleanup-demo-data.ts removes them.
-      phone: { notIn: ['bot:male', 'bot:female'] },
       ...genderWhere,
     },
     orderBy: { createdAt: 'desc' },
