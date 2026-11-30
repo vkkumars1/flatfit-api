@@ -59,6 +59,10 @@ model User {
   dob       DateTime?
   role      Role     @default(USER)
   plan      Plan     @default(FREE)
+  /// When an Unlimited (BOOST) plan ends. Null means it never ends (used for demo accounts).
+  planExpiresAt DateTime?
+  /// Extra swipes bought with a Swipe Pack. Used after the 10 free daily swipes run out.
+  bonusSwipes   Int       @default(0)
   createdAt DateTime @default(now())
 
   profile       Profile?

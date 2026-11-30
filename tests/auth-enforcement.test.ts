@@ -1,23 +1,23 @@
+// Security tests for route protection. They check that every private route refuses
+// requests that have no login token, and that public routes stay open.
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../src/app.js';
 
-// why: Security Checklist #2 — every protected route must reject unauthenticated requests.
+// This covers item 2 of our security checklist: every protected route must reject
+// requests that are not logged in.
 describe('auth enforcement', () => {
   const app = buildApp();
-  const protectedGets = [
-    '/me',
-    '/discover',
-    '/matches',
-    '/blocks',
-    '/admin/verifications',
-  ];
+  // Private GET routes. Each one should answer 401 when no token is sent.
+  const protectedGets = ['/me', '/discover', '/matches', '/blocks', '/admin/verifications'];
   for (const path of protectedGets) {
     it(`401 on GET ${path} without token`, async () => {
       const res = await request(app).get(path);
       expect(res.status).toBe(401);
     });
   }
+  // Private POST routes with a valid looking body, so a 401 proves the auth check
+  // runs before validation.
   const protectedPosts: [string, any][] = [
     ['/swipes', { toUserId: 'x', action: 'LIKE' }],
     ['/matches/abc/messages', { text: 'hi' }],
@@ -32,7 +32,7 @@ describe('auth enforcement', () => {
     });
   }
   it('admin requires ADMIN role (403 with user token)', async () => {
-    // Without token → 401; verifies requireAuth fires before requireRole.
+    // Without a token we expect 401. This shows requireAuth runs before requireRole.
     const res = await request(app).get('/admin/verifications');
     expect([401, 403]).toContain(res.status);
   });

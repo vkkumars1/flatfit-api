@@ -1,9 +1,15 @@
+// Health check route used by the host and by uptime monitors.
+
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 
+/** Route list for the health check. */
 export const healthRouter = Router();
 
-// why: SELECT 1 also pings Supabase so free plans do not freeze.
+/**
+ * GET /health reports if the server and database are up.
+ * The SELECT 1 also pings Supabase, so the free plan database does not go to sleep.
+ */
 healthRouter.get('/health', async (_req, res) => {
   let db = false;
   try {

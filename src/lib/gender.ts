@@ -1,4 +1,10 @@
-// why: frontend sends "Man"/"Woman", seeds use "male"/"female"; store one canonical form so discover can filter strictly.
+// Helpers that turn the many ways of writing gender into one standard value.
+
+/**
+ * Turns any gender value into "male", "female", another lowercase value, or "unspecified".
+ * The frontend sends "Man"/"Woman" and the seed data uses "male"/"female".
+ * We store one standard form so discover can filter strictly.
+ */
 export function normGender(g: string | null | undefined): string {
   const v = (g ?? '').trim().toLowerCase();
   if (['male', 'man', 'm'].includes(v)) return 'male';

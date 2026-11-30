@@ -1,12 +1,14 @@
+// The app-wide logger, built on pino.
+
 import pino from 'pino';
 import { env, IS_PROD } from '../config/env.js';
 
-// why: pretty logs in dev, structured JSON in prod for log aggregators
+/** Shared logger. It prints readable logs in dev and structured JSON in prod for log tools. */
 export const logger = pino({
   level: env.LOG_LEVEL,
   base: undefined,
   redact: {
-    // why: never leak secrets, OTPs, phone numbers, or tokens into logs
+    // Never let secrets, OTPs, phone numbers or tokens end up in the logs.
     paths: [
       'req.headers.authorization',
       'req.headers.cookie',

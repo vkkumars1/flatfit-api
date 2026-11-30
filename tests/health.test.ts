@@ -1,7 +1,9 @@
+// Test for the /health endpoint, which uptime checks and deploy scripts call.
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 
-// why: lightweight self-contained check - no DB needed to assert the route exists.
+// A small self-contained check. It needs no database, it only proves the route exists
+// and returns the expected fields.
 describe('GET /health', () => {
   it('returns ok shape', async () => {
     const { buildApp } = await import('../src/app.js');

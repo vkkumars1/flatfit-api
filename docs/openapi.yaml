@@ -3,9 +3,9 @@ info:
   title: FlatFit API
   version: 1.0.0
   description: >
-    REST + WebSocket API for FlatFit flatmate-matching platform.
+    REST and WebSocket API for FlatFit, a flatmate-matching app.
     Error shape: `{ error: { code, message, details? } }`.
-    Lists use cursor pagination: `{ items, nextCursor }`.
+    Lists are paged with a cursor: `{ items, nextCursor }`.
 servers:
   - url: http://localhost:4000
     description: Local
@@ -95,11 +95,11 @@ security: [{ bearerAuth: [] }]
 paths:
   /health:
     get:
-      summary: Service health + DB check
+      summary: Checks that the service and the database are up
       security: []
       responses:
         '200':
-          description: OK (db may be false if DB unreachable)
+          description: OK (db is false when the database cannot be reached)
           content:
             application/json:
               schema:
@@ -109,7 +109,7 @@ paths:
                   db: { type: boolean }
   /auth/send-otp:
     post:
-      summary: Send OTP (6 digits, hashed, 5-min TTL, 5 attempts max)
+      summary: Send a 6-digit OTP (stored hashed, valid for 5 minutes, at most 5 tries)
       security: []
       requestBody:
         content:
@@ -120,7 +120,7 @@ paths:
               properties: { phone: { type: string, example: '+919999999999' } }
       responses:
         '200':
-          description: OTP dispatched
+          description: OTP sent
           content:
             application/json:
               schema:
@@ -131,7 +131,7 @@ paths:
         '429': { $ref: '#/components/responses/TooMany' }
   /auth/verify-otp:
     post:
-      summary: Verify OTP, mint access+refresh tokens
+      summary: Check the OTP and issue access and refresh tokens
       security: []
       requestBody:
         content:
@@ -144,43 +144,43 @@ paths:
                 otp: { type: string, example: '123456' }
       responses:
         '200':
-          description: Authenticated; refresh cookie set
+          description: Logged in, and the refresh cookie is set
           content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } }
   /auth/refresh:
     post:
-      summary: Rotate refresh + mint new access (reuse detection)
+      summary: Swap the refresh token for a new one and issue a new access token (reused tokens are caught)
       security: []
       responses:
         '200':
           content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } }
   /auth/logout:
     post:
-      summary: Revoke refresh cookie
+      summary: Log out and revoke the refresh cookie
       security: []
       responses: { '204': { description: No Content } }
   /me:
     get:
-      summary: Full own profile + lifestyle + deal-breakers + verification
+      summary: Your full profile, with lifestyle, deal-breakers and verification
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /me/profile:
     put:
-      summary: Update profile fields
+      summary: Update your profile fields
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /me/lifestyle:
     put:
-      summary: Update lifestyle
+      summary: Update your lifestyle answers
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /me/deal-breakers:
     put:
-      summary: Replace deal-breakers
+      summary: Replace your deal-breakers
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /me/photos/upload-url:
     post:
-      summary: Signed upload URL (jpeg/png/webp, max 5MB). Selfies go to private bucket.
+      summary: Get a signed upload URL (jpeg, png or webp, up to 5MB). Selfies go to the private bucket.
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /discover:
     get:
-      summary: Candidate flatmates (hard-filtered + weighted score)
+      summary: Possible flatmates, after hard filters and sorted by a weighted score
       parameters:
         - { name: cursor, in: query, schema: { type: string } }
         - { name: city, in: query, schema: { type: string } }
@@ -198,7 +198,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
   /swipes:
     post:
-      summary: Record swipe; mutual LIKE/SUPER creates Match in a transaction
+      summary: Save a swipe. If both people LIKE or SUPER each other, a Match is created in one transaction.
       requestBody:
         content:
           application/json:
@@ -211,23 +211,23 @@ paths:
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /matches:
     get:
-      summary: My matches (paginated)
+      summary: List your matches (paged)
       parameters: [{ name: cursor, in: query, schema: { type: string } }]
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /matches/{id}/compatibility:
     get:
-      summary: Full score breakdown + reasons
+      summary: Full score breakdown with reasons
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
   /matches/{id}/messages:
     get:
-      summary: Paginated messages
+      summary: List messages (paged)
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: cursor, in: query, schema: { type: string } }
       responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
     post:
-      summary: Send message (sanitized, 1000-char cap, 30/min rate limit)
+      summary: Send a message (cleaned, up to 1000 characters, 30 per minute)
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       requestBody:
         content:
@@ -242,11 +242,11 @@ paths:
         '429': { $ref: '#/components/responses/TooMany' }
   /matches/{id}/agreement:
     get:
-      summary: Fetch agreement
+      summary: Get the flatmate agreement
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: OK } }
     post:
-      summary: Upsert agreement (editing after accept resets both)
+      summary: Create or update the agreement (editing it after acceptance resets both acceptances)
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: OK } }
   /agreements/{id}/accept:
@@ -274,20 +274,20 @@ paths:
                   items: { type: array, items: { $ref: '#/components/schemas/Listing' } }
                   nextCursor: { type: string, nullable: true }
     post:
-      summary: Create listing (auth)
+      summary: Create a listing (login needed)
       responses: { '201': { description: Created }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /listings/{id}:
     get:
-      summary: Listing detail (public)
+      summary: Get one listing (public)
       security: []
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
     put:
-      summary: Update (owner only)
+      summary: Update a listing (owner only)
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '200': { description: OK }, '403': { description: Not owner } }
     delete:
-      summary: Delete (owner only)
+      summary: Delete a listing (owner only)
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { '204': { description: No Content } }
   /reports:
@@ -296,19 +296,19 @@ paths:
       responses: { '201': { description: Created } }
   /blocks:
     get:
-      summary: List my blocks
+      summary: List the users you blocked
       responses: { '200': { description: OK } }
     post:
-      summary: Block a user (excluded from discover/matches/chat both directions)
+      summary: Block a user (hides each of you from the other in discover, matches and chat)
       responses: { '201': { description: Created } }
   /blocks/{userId}:
     delete:
-      summary: Unblock
+      summary: Unblock a user
       parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
       responses: { '204': { description: No Content } }
   /payments/order:
     post:
-      summary: Create Razorpay order (or mock fake when PAYMENTS_MODE=mock)
+      summary: Create a Razorpay order (or a fake one when PAYMENTS_MODE=mock)
       requestBody:
         content:
           application/json:
@@ -319,20 +319,20 @@ paths:
       responses: { '200': { description: OK } }
   /payments/webhook:
     post:
-      summary: Razorpay webhook (raw body; HMAC verified; idempotent plan upgrade)
+      summary: Razorpay webhook (reads the raw body, checks the HMAC signature, and upgrades the plan only once)
       security: []
       responses: { '200': { description: Accepted } }
   /payments/mock-confirm:
     post:
-      summary: Dev-only — DEMO_MODE forces plan upgrade without gateway
+      summary: For development only. In DEMO_MODE this upgrades the plan without a payment gateway.
       responses: { '200': { description: OK } }
   /admin/verifications:
     get:
-      summary: Pending selfie verifications with short-lived signed URLs (admin)
+      summary: Pending selfie checks, with short-lived signed URLs (admin)
       responses: { '200': { description: OK }, '403': { description: Forbidden } }
   /admin/verifications/{id}:
     put:
-      summary: Approve or reject verification (admin)
+      summary: Approve or reject a selfie check (admin)
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       requestBody:
         content:

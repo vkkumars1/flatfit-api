@@ -7,6 +7,9 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     environment: 'node',
     globals: false,
+    // A cold CI machine can take a few seconds to load the app and Prisma on the first test.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
     env: {
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://test:test@localhost:5432/test',

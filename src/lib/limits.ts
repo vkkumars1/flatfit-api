@@ -1,27 +1,85 @@
+// Swipe limits and paid plans.
+// Free: 10 new swipes in any rolling 24 hours.
+// Swipe Pack (VERIFIED): adds 100 bonus swipes that never expire. They are used after the free ones run out.
+// Unlimited (BOOST): no limit for 30 days. Paying again adds another 30 days.
+
 import { prisma } from './prisma.js';
 
-/** Free plan: this many new swipes in any rolling 24 hours. VERIFIED / BOOST are unlimited. */
+/** Free plan: this many new swipes in any rolling 24 hours. */
 export const FREE_DAILY_SWIPES = 10;
+// Length of the rolling window, in milliseconds.
 const WINDOW_MS = 24 * 60 * 60 * 1000;
+/** How long one Unlimited purchase lasts. */
+export const PLAN_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** What each paid plan gives. The app shows these same numbers on the plan cards. */
+export const PLAN_GRANTS = {
+  VERIFIED: { bonusSwipes: 100, unlimitedDays: 0 },
+  BOOST: { bonusSwipes: 0, unlimitedDays: 30 },
+} as const;
+
+type PlanUser = { plan: string; planExpiresAt: Date | null };
 
 /**
- * Remaining free swipes right now, plus when the next one frees up (24h after the oldest swipe in the window).
- * `left` is null for unlimited plans. Plan is read from the DB because the JWT can be stale after an upgrade.
+ * True when the user has unlimited swipes right now.
+ * That is an Unlimited (BOOST) plan that has not ended. A BOOST plan with no end date never ends
+ * (we use that for the demo accounts).
  */
-export async function swipeQuota(userId: string, now = new Date()): Promise<{ left: number | null; resetsAt: Date | null }> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true } });
-  if (user?.plan !== 'FREE') return { left: null, resetsAt: null };
-  const since = new Date(now.getTime() - WINDOW_MS);
-  const recent = await prisma.swipe.findMany({
-    where: { fromUser: userId, createdAt: { gte: since } },
-    orderBy: { createdAt: 'asc' }, select: { createdAt: true }, take: FREE_DAILY_SWIPES,
-  });
-  const left = Math.max(0, FREE_DAILY_SWIPES - recent.length);
-  const resetsAt = recent.length ? new Date(recent[0]!.createdAt.getTime() + WINDOW_MS) : null;
-  return { left, resetsAt };
+export function hasUnlimited(user: PlanUser, now = new Date()): boolean {
+  return user.plan === 'BOOST' && (!user.planExpiresAt || user.planExpiresAt > now);
 }
 
-/** Back-compat helper for callers that only need the number. */
+/** The plan to show the user right now. An Unlimited plan that has ended shows as the Swipe Pack badge. */
+export function effectivePlan(user: PlanUser, now = new Date()): string {
+  if (user.plan === 'BOOST' && !hasUnlimited(user, now)) return 'VERIFIED';
+  return user.plan;
+}
+
+/** New end date for Unlimited: add 30 days to the current end if it is still running, otherwise to now. */
+export function nextPlanExpiry(current: Date | null, now = new Date()): Date {
+  const start = current && current > now ? current : now;
+  return new Date(start.getTime() + PLAN_PERIOD_MS);
+}
+
+/**
+ * The pure math behind the quota, kept separate so it is easy to test.
+ * `recentCount` is how many swipes were made in the last 24 hours.
+ */
+export function quotaFrom(input: { unlimited: boolean; recentCount: number; bonusSwipes: number }) {
+  if (input.unlimited) return { freeLeft: null, bonusLeft: input.bonusSwipes, left: null };
+  const freeLeft = Math.max(0, FREE_DAILY_SWIPES - input.recentCount);
+  return { freeLeft, bonusLeft: input.bonusSwipes, left: freeLeft + input.bonusSwipes };
+}
+
+/**
+ * Swipes left right now for one user.
+ * `left` is null when swipes are unlimited. `resetsAt` is when the next free swipe frees up
+ * (24 hours after the oldest swipe in the window). The plan is read from the database, not the token,
+ * because the token can be out of date right after a purchase.
+ */
+export async function swipeQuota(userId: string, now = new Date()) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { plan: true, planExpiresAt: true, bonusSwipes: true },
+  });
+  const unlimited = user ? hasUnlimited(user, now) : false;
+  // Step 1: load the swipes made in the last 24 hours, oldest first.
+  const since = new Date(now.getTime() - WINDOW_MS);
+  const recent = unlimited
+    ? []
+    : await prisma.swipe.findMany({
+        where: { fromUser: userId, createdAt: { gte: since } },
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+        take: FREE_DAILY_SWIPES,
+      });
+  // Step 2: combine free and bonus swipes.
+  const q = quotaFrom({ unlimited, recentCount: recent.length, bonusSwipes: user?.bonusSwipes ?? 0 });
+  const resetsAt = recent.length ? new Date(recent[0]!.createdAt.getTime() + WINDOW_MS) : null;
+  return { ...q, resetsAt };
+}
+
+/** Older helper kept for callers that only need the number of swipes left. */
 export async function swipesLeft(userId: string): Promise<number | null> {
   return (await swipeQuota(userId)).left;
 }

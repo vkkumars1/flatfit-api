@@ -1,22 +1,33 @@
+// Loads and checks environment variables with zod when the server starts.
+// If a required value is missing or wrong, the process stops right away with a clear message.
+
 import 'dotenv/config';
 import { z } from 'zod';
 
+/** The list of environment variables the server reads, with types and defaults. */
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  FRONTEND_ORIGIN: z.string().default('http://localhost:3000').transform((value) => {
-    const origins = value.split(',').map((origin) => origin.trim()).filter(Boolean);
-    return origins.map((origin) => {
-      try {
-        const parsed = new URL(origin);
-        if (parsed.origin !== origin.replace(/\/$/, '')) throw new Error();
-        return parsed.origin;
-      } catch {
-        throw new Error('FRONTEND_ORIGIN must be a comma-separated list of valid origins');
-      }
-    });
-  }),
+  // A comma-separated list of allowed frontend origins. Each one must be a clean origin with no path.
+  FRONTEND_ORIGIN: z
+    .string()
+    .default('http://localhost:3000')
+    .transform((value) => {
+      const origins = value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean);
+      return origins.map((origin) => {
+        try {
+          const parsed = new URL(origin);
+          if (parsed.origin !== origin.replace(/\/$/, '')) throw new Error();
+          return parsed.origin;
+        } catch {
+          throw new Error('FRONTEND_ORIGIN must be a comma-separated list of valid origins');
+        }
+      });
+    }),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL required'),
   DIRECT_URL: z.string().min(1, 'DIRECT_URL required'),
@@ -24,13 +35,14 @@ const EnvSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be >= 32 chars'),
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be >= 32 chars'),
   ACCESS_TTL: z.string().default('15m'),
-  REFRESH_TTL: z.string().default('30d'), // sliding: every refresh rotates, so active users never get logged out
+  REFRESH_TTL: z.string().default('30d'), // Sliding window: every refresh makes a new token, so active users never get logged out.
 
   SUPABASE_URL: z.string().url(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
   SUPABASE_BUCKET: z.string().default('flatfit-public'),
   SUPABASE_PRIVATE_BUCKET: z.string().default('flatfit-private'),
 
+  // Demo mode lets people log in with a fixed phone number and OTP.
   DEMO_MODE: z
     .union([z.literal('true'), z.literal('false')])
     .transform((v) => v === 'true')
@@ -38,15 +50,18 @@ const EnvSchema = z.object({
   DEMO_PHONE: z.string().default('+919999999999'),
   DEMO_OTP: z.string().default('123456'),
 
+  // Razorpay keys are optional. Without them, payments run in mock mode.
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
 
+  // Firebase keys are optional. Without them, phone login through Firebase is turned off.
   FIREBASE_PROJECT_ID: z.string().optional().default(''),
   FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
   FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
 });
 
+// Check the environment once at startup. If anything is wrong, print every problem and stop.
 const parsed = EnvSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error('\n[env] Invalid environment variables:');
@@ -56,11 +71,13 @@ if (!parsed.success) {
   process.exit(1);
 }
 
+/** The checked and typed environment values. Import this instead of reading process.env. */
 export const env = parsed.data;
 
-// why: payments auto-fallback to mock if Razorpay creds not configured, per spec
+/** Payments use "live" Razorpay only when all three keys are set. Otherwise they fall back to "mock". */
 export const PAYMENTS_MODE: 'live' | 'mock' =
   env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET ? 'live' : 'mock';
 
+/** Shortcuts for checking which environment we are running in. */
 export const IS_PROD = env.NODE_ENV === 'production';
 export const IS_TEST = env.NODE_ENV === 'test';

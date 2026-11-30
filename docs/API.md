@@ -1,21 +1,21 @@
 # FlatFit API
 
-Live docs: visit `/docs` on the running server (Swagger UI). Machine-readable spec at `docs/openapi.yaml`.
+You can browse the live docs at `/docs` on the running server (Swagger UI). The full spec, in a format tools can read, is in `docs/openapi.yaml`.
 
 ## Base URL
 
 - Local: `http://localhost:4000`
-- Prod: set to your Render URL (e.g. `https://flatfit-api.onrender.com`)
+- Production: your Render URL (for example `https://flatfit-api.onrender.com`)
 
 ## Auth
 
-OTP-based. Flow:
+Login uses a one-time code (OTP) sent to the phone. Here is the flow:
 
-1. `POST /auth/send-otp { phone }` → `{ ok, resendInSeconds }`. In `DEMO_MODE=true` and `phone === DEMO_PHONE`, OTP is `DEMO_OTP` (default `123456`).
-2. `POST /auth/verify-otp { phone, otp }` → `{ accessToken, user, isNewUser }` and sets an httpOnly refresh cookie on `/auth`.
-3. Send `Authorization: Bearer <accessToken>` on every protected request.
-4. When access token expires (15m) → `POST /auth/refresh` (cookie-based) → `{ accessToken, user }`. Refresh token is rotated; reuse triggers family revoke.
-5. `POST /auth/logout` → clears cookie, revokes family. `204`.
+1. `POST /auth/send-otp { phone }` returns `{ ok, resendInSeconds }`. When `DEMO_MODE=true` and `phone === DEMO_PHONE`, the code is always `DEMO_OTP` (default `123456`).
+2. `POST /auth/verify-otp { phone, otp }` returns `{ accessToken, user, isNewUser }`. It also sets an httpOnly refresh cookie on the `/auth` path.
+3. Send `Authorization: Bearer <accessToken>` with every protected request.
+4. The access token lasts 15 minutes. When it runs out, call `POST /auth/refresh` (it reads the cookie) to get `{ accessToken, user }`. Each refresh gives you a new refresh token. If an old refresh token is used again, the whole token family is revoked.
+5. `POST /auth/logout` clears the cookie and revokes the token family. It returns `204`.
 
 ## Error shape
 
@@ -25,11 +25,11 @@ OTP-based. Flow:
 
 HTTP codes: `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 TOO_MANY`, `500 SERVER_ERROR`.
 
-`429` always includes `Retry-After` seconds.
+A `429` response always includes a `Retry-After` header, in seconds.
 
 ## Pagination
 
-All list endpoints return `{ items, nextCursor }`. `cursor` is opaque; default page size `20`, max `50`.
+Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque string and pass it back as is. The default page size is `20` and the max is `50`.
 
 ## Endpoints at a glance
 
@@ -71,25 +71,25 @@ All list endpoints return `{ items, nextCursor }`. `cursor` is opaque; default p
 
 ## Rate limits
 
-- `send-otp`: 3 / 10 min per phone+IP.
-- `verify-otp`: 10 / 10 min per IP.
-- `messages`: 30 / min per user.
-- Global: 100 / min per IP.
+- `send-otp`: 3 per 10 minutes for each phone and IP pair.
+- `verify-otp`: 10 per 10 minutes for each IP.
+- `messages`: 30 per minute for each user.
+- Everything else: 100 per minute for each IP.
 
 ## Socket.io
 
-Connect to the same origin; pass access token in the handshake:
+Connect to the same origin as the API and pass the access token in the handshake:
 
 ```ts
 io(SOCKET_URL, { auth: { token: accessToken } })
 ```
 
-Rooms: each user joins `user:<id>` automatically after handshake.
+Rooms: after the handshake, each user joins the room `user:<id>` on their own.
 
-- Client → Server: `typing { matchId }`, `read { matchId }`.
-- Server → Client: `message`, `typing`, `read`, `match`.
+- Client to server: `typing { matchId }`, `read { matchId }`.
+- Server to client: `message`, `typing`, `read`, `match`.
 
-Every event re-checks match membership; blocks are filtered.
+Every event checks again that the user belongs to the match. Blocked users are filtered out.
 
 ## Listing shape (frontend contract)
 
@@ -101,4 +101,4 @@ Every event re-checks match membership; blocks are filtered.
 }
 ```
 
-Exact street address is never returned.
+The exact street address is never returned.

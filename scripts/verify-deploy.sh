@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# why: post-Render-deploy smoke. Confirms live API answers before touching Vercel env.
+# Smoke test to run after a Render deploy. It confirms the live API answers before you change Vercel env vars.
 set -euo pipefail
 
 if [ "$#" -lt 1 ]; then

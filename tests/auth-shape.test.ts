@@ -1,3 +1,5 @@
+// Basic tests for the auth routes. They check that bad input gets a validation error
+// and that /me needs a login.
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 

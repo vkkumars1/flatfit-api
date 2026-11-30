@@ -1,4 +1,9 @@
-// why: strip HTML to stop stored XSS in bios, chats and listings.
+// Cleans user text before we save it.
+
+/**
+ * Removes HTML tags and control characters, then trims the text.
+ * Stripping HTML stops stored XSS in bios, chats and listings.
+ */
 export function stripHtml(input: string): string {
   return String(input ?? '')
     .replace(/<[^>]*>/g, '')

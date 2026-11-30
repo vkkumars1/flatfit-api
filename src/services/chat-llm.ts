@@ -1,3 +1,5 @@
+// Optional demo flatmate replies written by Claude through the Anthropic API.
+// The bot service tries this first and uses the rule engine in chat-engine.ts when it returns null.
 import Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../lib/logger.js';
 import { lifeOf, isHinglish, type Persona } from './chat-engine.js';
@@ -6,12 +8,19 @@ import { lifeOf, isHinglish, type Persona } from './chat-engine.js';
  * Optional: demo flatmate replies written by Claude, so any question gets a natural answer.
  * Enabled only when ANTHROPIC_API_KEY is set on the server. Any failure (timeout, refusal, missing key)
  * returns null and the caller falls back to the rule engine in chat-engine.ts, so chat never breaks.
+ * The client is created once at startup, or left as null when there is no key.
  */
 const client = process.env.ANTHROPIC_API_KEY ? new Anthropic({ timeout: 15_000, maxRetries: 1 }) : null;
+/** True when the server has an API key, so Claude replies are switched on. */
 export const llmEnabled = () => client !== null;
 
+/** One earlier chat message. fromMe means the demo flatmate sent it. */
 type Turn = { fromMe: boolean; text: string };
 
+/**
+ * Builds the system prompt for one demo flatmate. It lists the persona's fixed facts so every reply
+ * stays consistent, plus simple style rules so the text reads like a real phone chat.
+ */
 function systemPrompt(p: Persona): string {
   const life = lifeOf(p);
   return [
@@ -28,10 +37,15 @@ function systemPrompt(p: Persona): string {
   ].join('\n');
 }
 
-/** Returns 1-2 reply lines, or null to fall back to the rule engine. */
+/**
+ * Asks Claude for the demo flatmate's next reply.
+ * Returns 1 to 3 short lines, or null so the caller falls back to the rule engine.
+ */
 export async function llmReply(p: Persona, history: Turn[], latest: string): Promise<string[] | null> {
   if (!client) return null;
   try {
+    // Step 1: turn the recent chat into API messages. The API expects user and assistant turns to
+    // alternate, so back-to-back messages from the same side are joined into one turn.
     const messages: Anthropic.Beta.BetaMessageParam[] = [];
     for (const turn of history.slice(-16)) {
       const role = turn.fromMe ? 'assistant' : 'user';
@@ -39,11 +53,14 @@ export async function llmReply(p: Persona, history: Turn[], latest: string): Pro
       if (last && last.role === role) last.content = `${last.content as string}\n${turn.text}`;
       else messages.push({ role, content: turn.text });
     }
+    // The conversation must start with a user turn, so add a small placeholder if the flatmate spoke first.
     if (messages[0]?.role === 'assistant') messages.unshift({ role: 'user', content: '(matched)' });
+    // Step 2: add the newest message, joining it to the last user turn if there is one.
     const last = messages[messages.length - 1];
     if (last?.role === 'user') last.content = `${last.content as string}\n${latest}`.trim();
     else messages.push({ role: 'user', content: latest });
 
+    // Step 3: call the API with low effort, since chat replies should be fast and short.
     const response = await client.beta.messages.create({
       model: 'claude-opus-5-5',
       max_tokens: 1024,
@@ -53,15 +70,24 @@ export async function llmReply(p: Persona, history: Turn[], latest: string): Pro
       system: systemPrompt(p),
       messages,
     });
+    // Step 4: read the text back, swap any em or en dashes for commas, and keep at most 3 lines.
     if (response.stop_reason === 'refusal') return null;
-    const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map((b) => b.text).join('\n');
-    const lines = text.split('\n').map((l) => l.replace(/\s*[—–]\s*/g, ', ').trim()).filter(Boolean).slice(0, 3);
+    const text = response.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+      .map((b) => b.text)
+      .join('\n');
+    const lines = text
+      .split('\n')
+      .map((l) => l.replace(/\s*[\u2014\u2013]\s*/g, ', ').trim())
+      .filter(Boolean)
+      .slice(0, 3);
     if (!lines.length) return null;
-    // Guard: if they wrote Hinglish and the model answered in plain English (or vice versa) we still accept it;
-    // the language rule is in the prompt. Log for tuning.
+    // If they wrote Hinglish and the model answered in plain English (or the other way round), we still
+    // accept the reply. The language rule lives in the prompt. We log it so the prompt can be tuned later.
     logger.debug({ hinglish: isHinglish(latest), lines: lines.length }, 'llm reply');
     return lines;
   } catch (err) {
+    // Any error (timeout, network, bad key) just means we use the rule engine instead.
     logger.warn({ err: err instanceof Error ? err.message : err }, 'llm reply failed, using rule engine');
     return null;
   }
