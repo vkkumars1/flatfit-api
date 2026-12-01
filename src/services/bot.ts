@@ -24,8 +24,6 @@ export const BOT_PHONE_PREFIX = 'bot:';
 export const DEMO_POOL_SIZE = 8;
 /** Every 10th swipe gives a demo match, so a live demo always shows matching and chat working. */
 export const MATCH_EVERY_N_SWIPES = 10;
-/** The first demo match comes on this swipe, so someone trying the app sees a match within seconds. */
-export const FIRST_DEMO_MATCH_AT = 2;
 
 /** True when this phone belongs to a demo flatmate. */
 export const isBotPhone = (phone: string | null | undefined) => !!phone?.startsWith(BOT_PHONE_PREFIX);
@@ -547,11 +545,19 @@ export async function ensureDemoPool(
 }
 
 /**
- * True when this swipe should bring a demo match: the 2nd swipe a user ever makes (so a demo shows a match
- * almost straight away), then every 10th (10, 20, 30...).
+ * The swipe that brings someone's first demo match: the 3rd or the 4th, picked from their user id, so it feels
+ * random but stays the same for that person (a page refresh cannot make it skip or repeat).
  */
-export function isMilestoneSwipe(totalSwipes: number): boolean {
-  return totalSwipes === FIRST_DEMO_MATCH_AT || (totalSwipes > 0 && totalSwipes % MATCH_EVERY_N_SWIPES === 0);
+export function firstDemoMatchAt(userId: string): number {
+  const sum = [...userId].reduce((n, ch) => n + ch.charCodeAt(0), 0);
+  return 3 + (sum % 2);
+}
+
+/** True when this swipe brings a demo match: the first one at swipe 3 or 4, then every 10th (10, 20, 30...). */
+export function isMilestoneSwipe(totalSwipes: number, userId = ''): boolean {
+  return (
+    totalSwipes === firstDemoMatchAt(userId) || (totalSwipes > 0 && totalSwipes % MATCH_EVERY_N_SWIPES === 0)
+  );
 }
 
 /**
@@ -645,7 +651,12 @@ export async function createMilestoneMatch(
     await prisma.swipe.upsert({
       where: { fromUser_toUser: { fromUser: from, toUser: to } },
       update: { action: 'LIKE' },
-      create: { fromUser: from, toUser: to, action: 'LIKE', ...(from === userId ? { createdAt: new Date(0) } : {}) },
+      create: {
+        fromUser: from,
+        toUser: to,
+        action: 'LIKE',
+        ...(from === userId ? { createdAt: new Date(0) } : {}),
+      },
     });
   }
   const match = await prisma.match.upsert({

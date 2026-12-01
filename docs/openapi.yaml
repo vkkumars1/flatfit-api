@@ -177,7 +177,7 @@ paths:
       summary: >-
         Save a swipe. SUPER is a boost (2 free per rolling 24 hours, then bought boosts; it does not use a normal
         swipe). If both people like each other a Match is created. Liking or boosting an online real person sends them
-        a live "like:received" request. The 2nd swipe and every 10th bring a demo match. 402 SWIPE_LIMIT or BOOST_LIMIT
+        a live "like:received" request. The 3rd or 4th swipe and every 10th bring a demo match. 402 SWIPE_LIMIT or BOOST_LIMIT
         when the allowance is used up.
       requestBody:
         content:

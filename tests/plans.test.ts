@@ -14,7 +14,7 @@ import {
   FREE_DAILY_BOOSTS,
 } from '../src/lib/limits.js';
 import { safeEqualHex, PLAN_PRICES } from '../src/services/payments.js';
-import { isMilestoneSwipe } from '../src/services/bot.js';
+import { isMilestoneSwipe, firstDemoMatchAt } from '../src/services/bot.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
 const later = new Date(now.getTime() + 1000);
@@ -60,18 +60,14 @@ describe('payment signatures', () => {
   });
 });
 
-describe('every 10th swipe is a demo match', () => {
-  it('fires on 10, 20, 30 only', () => {
-    expect([1, 9, 10, 11, 19, 20, 30].map(isMilestoneSwipe)).toEqual([
-      false,
-      false,
-      true,
-      false,
-      false,
-      true,
-      true,
-    ]);
-    expect(isMilestoneSwipe(0)).toBe(false);
+describe('demo matches', () => {
+  it('first at swipe 3 or 4 (fixed per user), then every 10th', () => {
+    const first = firstDemoMatchAt('user-abc');
+    expect([3, 4]).toContain(first);
+    expect(firstDemoMatchAt('user-abc')).toBe(first);
+    const hits = Array.from({ length: 30 }, (_, i) => i + 1).filter((n) => isMilestoneSwipe(n, 'user-abc'));
+    expect(hits).toEqual([first, 10, 20, 30]);
+    expect(isMilestoneSwipe(0, 'user-abc')).toBe(false);
   });
 });
 

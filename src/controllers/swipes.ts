@@ -65,7 +65,7 @@ async function matchIfMutual(meId: string, otherId: string): Promise<string | nu
  * - Boosts: 2 free per rolling 24 hours, then bought ones. A boost does not use a normal swipe.
  * - A boosted demo flatmate likes back most of the time. A liked or boosted real person who is online gets a live
  *   "wants to match" request they can accept.
- * - The 2nd swipe and every 10th swipe give a demo match.
+ * - The 3rd or 4th swipe, then every 10th, gives a demo match.
  * Returns { matched, matchId, bonusMatch, swipesLeft, bonusSwipes, boostsLeft }.
  */
 export async function postSwipe(req: Request, res: Response, next: NextFunction) {
@@ -131,10 +131,10 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
       }
     }
 
-    // Step 3: decide whether a demo flatmate likes back: on a milestone swipe (2nd, then every 10th),
+    // Step 3: decide whether a demo flatmate likes back: on a milestone swipe (3rd or 4th, then every 10th),
     // or most of the time when they are boosted.
     const totalSwipes = swipesSoFar + (repeat ? 0 : 1);
-    const milestone = !repeat && isMilestoneSwipe(totalSwipes);
+    const milestone = !repeat && isMilestoneSwipe(totalSwipes, u.id);
     const targetIsDemo = isBotPhone(target.phone);
     const boostWins = isBoost && targetIsDemo && Math.random() < BOOST_LIKE_BACK_CHANCE;
     const demoLikedBack =
