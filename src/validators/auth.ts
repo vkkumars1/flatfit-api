@@ -14,3 +14,6 @@ export const emailSigninSchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(6).max(128),
 });
+
+/** Body for Continue with Google: the ID token (credential) Google gave the browser. */
+export const googleSigninSchema = z.object({ credential: z.string().min(100).max(4096) });

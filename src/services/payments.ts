@@ -6,8 +6,17 @@ import crypto from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { PLAN_GRANTS, nextPlanExpiry } from '../lib/limits.js';
 
-/** Plan prices in paise (Razorpay's smallest unit). 19900 is Rs 199 and 29900 is Rs 299. */
-export const PLAN_PRICES = { VERIFIED: 19900, BOOST: 29900 } as const;
+/**
+ * Prices in paise (Razorpay's smallest unit): Swipe Pack Rs 199, Unlimited Rs 299,
+ * and boost packs of 2, 4 and 8 for Rs 49, Rs 89 and Rs 149.
+ */
+export const PLAN_PRICES = {
+  VERIFIED: 19900,
+  BOOST: 29900,
+  BOOSTS_2: 4900,
+  BOOSTS_4: 8900,
+  BOOSTS_8: 14900,
+} as const;
 
 /** True when Razorpay keys are missing, so payments run in mock mode. */
 export function isMockMode(): boolean {
@@ -60,8 +69,9 @@ export function verifyCheckoutSignature(orderId: string, paymentId: string, sign
 /**
  * Marks an order as paid and gives the user what they bought. This is the only place that does it,
  * whether the confirmation comes from the browser, the webhook or mock mode.
- * - Swipe Pack (VERIFIED): +100 bonus swipes and the Verified badge.
+ * - Swipe Pack (VERIFIED): +40 bonus swipes and the Verified badge.
  * - Unlimited (BOOST): unlimited swipes for 30 more days.
+ * - Boost packs (BOOSTS_2 / 4 / 8): that many extra boosts.
  * It is safe to call twice for the same order: only the first call changes anything.
  */
 export async function grantPurchase(orderId: string, paymentId: string) {
@@ -79,6 +89,14 @@ export async function grantPurchase(orderId: string, paymentId: string) {
     // Step 2: give the user what the plan includes.
     const plan = payment.plan as keyof typeof PLAN_GRANTS;
     const grant = PLAN_GRANTS[plan];
+    // Boost packs only add boosts; the plan stays as it is.
+    if (grant.bonusBoosts > 0) {
+      const updated = await tx.user.update({
+        where: { id: user.id },
+        data: { bonusBoosts: { increment: grant.bonusBoosts } },
+      });
+      return { payment, user: updated, granted: true };
+    }
     const updated = await tx.user.update({
       where: { id: user.id },
       data:

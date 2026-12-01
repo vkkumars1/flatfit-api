@@ -107,6 +107,21 @@ paths:
                 properties:
                   ok: { type: boolean }
                   db: { type: boolean }
+  /auth/google:
+    post:
+      summary: Continue with Google. Checks the Google ID token, then signs in, links by verified email, or creates the account.
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties: { credential: { type: string, description: The ID token from Google Identity Services } }
+      responses:
+        '200': { description: '{ accessToken, refreshToken, user, firstName, isNewUser }' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { description: GOOGLE_CLIENT_ID is not set on the server }
   /auth/refresh:
     post:
       summary: Swap the refresh token for a new one and issue a new access token (reused tokens are caught)
@@ -159,7 +174,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
   /swipes:
     post:
-      summary: Save a swipe. If both people LIKE or SUPER each other, a Match is created in one transaction.
+      summary: >-
+        Save a swipe. SUPER is a boost (2 free per rolling 24 hours, then bought boosts; it does not use a normal
+        swipe). If both people like each other a Match is created. Liking or boosting an online real person sends them
+        a live "like:received" request. The 2nd swipe and every 10th bring a demo match. 402 SWIPE_LIMIT or BOOST_LIMIT
+        when the allowance is used up.
       requestBody:
         content:
           application/json:
@@ -170,6 +189,22 @@ paths:
                 toUserId: { type: string }
                 action: { type: string, enum: [LIKE, PASS, SUPER] }
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /swipes/respond:
+    post:
+      summary: Accept or decline a live match request from someone who liked or boosted you (no swipe is used)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromUserId, accept]
+              properties:
+                fromUserId: { type: string }
+                accept: { type: boolean }
+      responses:
+        '200': { description: '{ matched, matchId }' }
+        '400': { description: That person never liked you }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /matches:
     get:
       summary: List your matches (paged)
@@ -274,7 +309,7 @@ paths:
             schema:
               type: object
               required: [plan]
-              properties: { plan: { type: string, enum: [VERIFIED, BOOST] } }
+              properties: { plan: { type: string, enum: [VERIFIED, BOOST, BOOSTS_2, BOOSTS_4, BOOSTS_8] } }
       responses: { '200': { description: OK } }
   /payments/webhook:
     post:

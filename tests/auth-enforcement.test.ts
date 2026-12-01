@@ -38,6 +38,7 @@ describe('auth enforcement', () => {
     ['/payments/order', { plan: 'VERIFIED' }],
     ['/payments/verify', { orderId: 'o', paymentId: 'p', signature: 's' }],
     ['/me/photos/upload-url', { fileType: 'image/png', fileSize: 10, purpose: 'profile' }],
+    ['/swipes/respond', { fromUserId: 'x', accept: true }],
   ];
   for (const [path, body] of protectedPosts) {
     it(`401 on POST ${path} without token`, async () => {

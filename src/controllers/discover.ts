@@ -5,13 +5,19 @@ import type { Request, Response, NextFunction } from 'express';
 import { loadCandidatePool, budgetWindow } from '../repositories/discover.js';
 import { computeScore, reasons } from '../services/matching.js';
 import { cache, cacheKey } from '../lib/cache.js';
-import { swipeQuota, FREE_DAILY_SWIPES } from '../lib/limits.js';
+import { swipeQuota, boostQuota, FREE_DAILY_SWIPES, FREE_DAILY_BOOSTS } from '../lib/limits.js';
 import { isBotPhone } from '../services/bot.js';
 import { normGender } from '../lib/gender.js';
 import type { Filters } from '../validators/me.js';
 
 // One card in the discover deck. "real" is only used for sorting and is removed before sending.
-type Card = Record<string, unknown> & { userId: string; score: number; real: boolean };
+type Card = Record<string, unknown> & {
+  userId: string;
+  score: number;
+  real: boolean;
+  likedYou: boolean;
+  boostedYou: boolean;
+};
 
 /** Applies the deal-breaker chosen in the filter drawer to a candidate's lifestyle. "No parties" means a guests level of 3 or less. */
 function passesDealBreaker(
@@ -39,7 +45,9 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     let cached = cache.get<{ items: Card[]; filters: Filters; myCity: string | null; myGender: string }>(key);
     if (!cached) {
       // Step 2: load candidates. A user without a finished profile gets an empty deck.
-      const { me, filters, candidates } = await loadCandidatePool(u.id, city);
+      // The deck should hold enough people for every swipe this user can still make.
+      const quotaNow = await swipeQuota(u.id);
+      const { me, filters, candidates, likedMe } = await loadCandidatePool(u.id, city, quotaNow.left);
       if (!me) {
         const q = await swipeQuota(u.id);
         res.json({
@@ -99,6 +107,9 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           ],
           budgetMin: c.profile.budgetMin,
           budgetMax: c.profile.budgetMax,
+          // Shown as a badge on the card, so you know this person already wants to match.
+          likedYou: likedMe.has(c.id),
+          boostedYou: likedMe.get(c.id) === 'SUPER',
           real: !isBotPhone(c.phone),
         });
       }
@@ -107,11 +118,21 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
       const byFit = (x: Card, y: Card) => y.score - x.score || x.userId.localeCompare(y.userId);
       const real = items.filter((c) => c.real).sort(byFit),
         demo = items.filter((c) => !c.real).sort(byFit);
-      items.length = 0;
+      const mixed: Card[] = [];
       for (let i = 0; i < Math.max(real.length, demo.length); i++) {
-        if (real[i]) items.push(real[i]);
-        if (demo[i]) items.push(demo[i]);
+        if (real[i]) mixed.push(real[i]);
+        if (demo[i]) mixed.push(demo[i]);
       }
+      // People who boosted me come first, then people who liked me, then everyone else. This is what makes a
+      // boost (or a like) get noticed.
+      const rank = (c: Card) => (c.boostedYou ? 0 : c.likedYou ? 1 : 2);
+      items.length = 0;
+      items.push(
+        ...mixed
+          .map((c, i) => ({ c, i }))
+          .sort((x, y) => rank(x.c) - rank(y.c) || x.i - y.i)
+          .map((x) => x.c),
+      );
       cached = { items, filters, myCity: me.profile!.city ?? null, myGender: normGender(me.gender) };
       cache.set(key, cached);
     }
@@ -122,7 +143,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const startIdx = cursor ? all.findIndex((x) => x.userId === cursor) + 1 : 0;
     const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, ...card }) => card);
     const nextCursor = startIdx + pageSize < all.length ? (page[page.length - 1]?.userId as string) : null;
-    const quota = await swipeQuota(u.id);
+    const [quota, boosts] = await Promise.all([swipeQuota(u.id), boostQuota(u.id)]);
     res.json({
       items: page,
       nextCursor,
@@ -133,6 +154,9 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
       bonusSwipes: quota.bonusLeft,
       resetsAt: quota.resetsAt,
       dailyLimit: FREE_DAILY_SWIPES,
+      boostsLeft: boosts.left,
+      boostResetsAt: boosts.resetsAt,
+      boostDailyLimit: FREE_DAILY_BOOSTS,
     });
   } catch (e) {
     next(e);

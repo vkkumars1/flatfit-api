@@ -3,7 +3,7 @@
 
 import { prisma } from '../lib/prisma.js';
 import { normGender, isBinaryGender } from '../lib/gender.js';
-import { ensureDemoPool } from '../services/bot.js';
+import { ensureDemoPool, demoPrefix } from '../services/bot.js';
 import type { Filters } from '../validators/me.js';
 
 /** Turns the saved filter drawer choice into a budget window, or null for "any budget". */
@@ -26,9 +26,13 @@ export function budgetWindow(budget: Filters['budget']): [number, number] | null
  * Male and female users only see the same gender.
  * The city comes from the query first, then the saved filter ('ALL' means every city), then my own city.
  */
-export async function loadCandidatePool(userId: string, cityOverride?: string) {
+export async function loadCandidatePool(
+  userId: string,
+  cityOverride?: string,
+  swipesAvailable: number | null = null,
+) {
   // Step 1: load me, my blocks in both directions and my past swipes, all at once.
-  const [me, blocks, blockedBy, swipes] = await Promise.all([
+  const [me, blocks, blockedBy, swipes, likesToMe] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       include: { profile: true, lifestyle: true, dealBreakers: true },
@@ -36,9 +40,20 @@ export async function loadCandidatePool(userId: string, cityOverride?: string) {
     prisma.block.findMany({ where: { blockerId: userId }, select: { blockedId: true } }),
     prisma.block.findMany({ where: { blockedId: userId }, select: { blockerId: true } }),
     prisma.swipe.findMany({ where: { fromUser: userId }, select: { toUser: true } }),
+    // People who liked or boosted me: they go to the top of my deck.
+    prisma.swipe.findMany({
+      where: { toUser: userId, action: { in: ['LIKE', 'SUPER'] } },
+      select: { fromUser: true, action: true },
+    }),
   ]);
   if (!me || !me.profile || !me.lifestyle)
-    return { me: null, filters: {} as Filters, city: null, candidates: [] as any[] };
+    return {
+      me: null,
+      filters: {} as Filters,
+      city: null,
+      candidates: [] as any[],
+      likedMe: new Map<string, string>(),
+    };
 
   // Step 2: work out the city, the gender rule and the list of ids to leave out.
   const filters = (me.profile.filters ?? {}) as Filters;
@@ -55,10 +70,24 @@ export async function loadCandidatePool(userId: string, cityOverride?: string) {
     ]),
   );
 
-  // Step 3: make sure the demo flatmates exist for this city and gender.
-  // Every deck includes them (the check is cheap and safe to repeat), so the 1-minute demo match always has someone to land on.
+  // Step 3: make sure there are enough people to swipe. The deck should hold at least as many unswiped people
+  // as the swipes this user can still make (bought swipes included), with a few spare. If the city is short,
+  // we top it up with more demo flatmates. Unlimited plans count as 40.
   const poolCity = city ?? me.profile.city;
-  if (poolCity && isBinaryGender(g)) await ensureDemoPool(poolCity, g as 'male' | 'female');
+  if (poolCity && isBinaryGender(g)) {
+    const gender = g as 'male' | 'female';
+    await ensureDemoPool(poolCity, gender);
+    const want = Math.min(60, Math.max(20, (swipesAvailable ?? 40) + 5));
+    const available = await prisma.user.count({
+      where: { id: { notIn: excluded }, profile: { city: poolCity }, ...genderWhere },
+    });
+    if (available < want) {
+      const demoCount = await prisma.user.count({
+        where: { phone: { startsWith: demoPrefix(poolCity, gender) } },
+      });
+      await ensureDemoPool(poolCity, gender, demoCount + (want - available));
+    }
+  }
 
   // Step 4: load up to 200 candidates, newest first.
   const candidates = await prisma.user.findMany({
@@ -72,7 +101,9 @@ export async function loadCandidatePool(userId: string, cityOverride?: string) {
     take: 200,
   });
 
-  return { me, filters, city, candidates };
+  // Who liked me, and how (LIKE or SUPER), keyed by their id.
+  const likedMe = new Map(likesToMe.map((l) => [l.fromUser, l.action as string]));
+  return { me, filters, city, candidates, likedMe };
 }
 
 // Older rows may still hold "Man" or "Woman", so we match all spellings until scripts/normalize-gender-avatars.ts has run.

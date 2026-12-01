@@ -24,6 +24,19 @@ describe('auth route shapes', () => {
     }
   });
 
+  it('Continue with Google answers 503 when no Google client id is set, and rejects a bad body', async () => {
+    const { buildApp } = await import('../src/app.js');
+    const app = buildApp();
+    expect(
+      (
+        await request(app)
+          .post('/auth/google')
+          .send({ credential: 'x'.repeat(200) })
+      ).status,
+    ).toBe(503);
+    expect((await request(app).post('/auth/google').send({})).status).toBe(400);
+  });
+
   it('rejects unauth on /me', async () => {
     const { buildApp } = await import('../src/app.js');
     const app = buildApp();

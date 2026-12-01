@@ -118,3 +118,20 @@ export function emitAgreement(toUserId: string, agreement: unknown): void {
 export function disconnectSession(sid: string): void {
   ioRef?.in(`session:${sid}`).disconnectSockets(true);
 }
+
+/** What a live match request shows: who liked me, and whether they used a boost. */
+export type LikeRequest = {
+  fromUserId: string;
+  name: string;
+  gender: string | null;
+  city: string | null;
+  occupation: string | null;
+  avatar: string | null;
+  age: number | null;
+  boosted: boolean;
+};
+
+/** Tells someone, live, that a person liked or boosted them, so they can accept or decline right away. */
+export function emitLikeReceived(toUserId: string, request: LikeRequest): void {
+  ioRef?.to(`user:${toUserId}`).emit('like:received', request);
+}

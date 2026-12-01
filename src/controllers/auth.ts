@@ -9,8 +9,9 @@ import { disconnectSession } from '../sockets/index.js';
 import { prisma } from '../lib/prisma.js';
 import { env } from '../config/env.js';
 import ms from '../services/ms.js';
-import { Unauthorized, BadRequest } from '../lib/errors.js';
+import { Unauthorized, BadRequest, AppError } from '../lib/errors.js';
 import bcrypt from 'bcryptjs';
+import { OAuth2Client } from 'google-auth-library';
 
 // Settings for the refresh token cookie. In production the frontend is on another site,
 // so the cookie must be secure and use sameSite "none". It is only sent to /auth routes.
@@ -137,6 +138,62 @@ export async function postEmailSignin(req: Request, res: Response, next: NextFun
       refreshToken: refresh,
       user: { id: user.id, name: user.name, role: user.role, plan: user.plan },
       isNewUser: false,
+    });
+  } catch (e) {
+    next(e);
+  }
+}
+
+// Google's token checker. It downloads and caches Google's public keys.
+const googleClient = new OAuth2Client();
+
+/**
+ * POST /auth/google: Continue with Google.
+ * Step 1: check the ID token Google gave the browser: Google's signature, that it was made for OUR client id,
+ *         that it has not expired, and that Google has verified the email.
+ * Step 2: find the account. A Google user who signed in before is found by their Google id. Someone who first
+ *         signed up with email and password using the same address is linked to that same account (Google has
+ *         verified they own it). Otherwise a new account is created with their Google name.
+ * Step 3: start a normal session, exactly like email sign in, so logout and refresh work the same way.
+ */
+export async function postGoogleSignin(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!env.GOOGLE_CLIENT_ID) throw new AppError('NOT_CONFIGURED', 'Google sign in is not set up yet', 503);
+    const { credential } = req.body as { credential: string };
+    let payload;
+    try {
+      const ticket = await googleClient.verifyIdToken({
+        idToken: credential,
+        audience: env.GOOGLE_CLIENT_ID,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw Unauthorized('Google sign in failed. Please try again.');
+    }
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw Unauthorized('Your Google account email is not verified.');
+    }
+    const email = payload.email.toLowerCase().trim();
+    const googlePhone = `google:${payload.sub}`;
+    const name = (payload.name || payload.given_name || email.split('@')[0] || 'Friend').trim().slice(0, 80);
+
+    let user =
+      (await prisma.user.findUnique({ where: { phone: googlePhone } })) ??
+      (await prisma.user.findUnique({ where: { email } }));
+    const isNewUser = !user;
+    if (!user) {
+      user = await prisma.user.create({
+        data: { phone: googlePhone, email, name, gender: 'unspecified', dob: new Date('2000-01-01') },
+      });
+    }
+    const { access, refresh } = await issueTokens(user.id);
+    res.cookie('rt', refresh, cookieOpts());
+    res.json({
+      accessToken: access,
+      refreshToken: refresh,
+      user: { id: user.id, name: user.name, role: user.role, plan: user.plan },
+      firstName: (payload.given_name || user.name.split(' ')[0] || 'friend').trim(),
+      isNewUser,
     });
   } catch (e) {
     next(e);

@@ -3,7 +3,7 @@
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
 import { emitMessage, emitRead, emitTyping } from '../sockets/index.js';
-import { composeChatReply, type Persona } from './chat-engine.js';
+import { composeChatReply, lifeOf, type Persona } from './chat-engine.js';
 import { llmReply } from './chat-llm.js';
 import { computeScore } from './matching.js';
 
@@ -24,6 +24,8 @@ export const BOT_PHONE_PREFIX = 'bot:';
 export const DEMO_POOL_SIZE = 8;
 /** Every 10th swipe gives a demo match, so a live demo always shows matching and chat working. */
 export const MATCH_EVERY_N_SWIPES = 10;
+/** The first demo match comes on this swipe, so someone trying the app sees a match within seconds. */
+export const FIRST_DEMO_MATCH_AT = 2;
 
 /** True when this phone belongs to a demo flatmate. */
 export const isBotPhone = (phone: string | null | undefined) => !!phone?.startsWith(BOT_PHONE_PREFIX);
@@ -317,60 +319,239 @@ const slug = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-');
 
-/** Make sure this city has DEMO_POOL_SIZE demo flatmates of this gender. Idempotent (keyed by phone). */
-export async function ensureDemoPool(city: string, gender: 'male' | 'female'): Promise<void> {
-  // Step 1: count the demo flatmates this city and gender already has, and stop if the deck is full.
-  const prefix = `${BOT_PHONE_PREFIX}${slug(city)}:${gender}:`;
-  const existing = await prisma.user.count({ where: { phone: { startsWith: prefix } } });
-  if (existing >= DEMO_POOL_SIZE) return;
-  // Step 2: create each missing persona. Upserts keyed by phone make it safe to run this more than once.
-  for (const [i, p] of PERSONAS[gender].slice(0, DEMO_POOL_SIZE).entries()) {
-    const phone = `${prefix}${i}`;
-    const dob = new Date(Date.UTC(new Date().getUTCFullYear() - p.age, (i * 3) % 12, 5 + i));
-    const user = await prisma.user.upsert({
-      where: { phone },
-      update: {},
-      create: { phone, name: p.name, gender, dob },
-    });
-    await prisma.profile.upsert({
-      where: { userId: user.id },
-      update: {},
-      // We use a wide budget range so the budget filter never hides demo flatmates.
-      create: {
-        userId: user.id,
-        city,
-        bio: p.bio,
-        occupation: p.job,
-        budgetMin: 8000,
-        budgetMax: 90000,
-        moveInDate: new Date(Date.now() + (10 + i * 4) * 86400000),
-        mode: i % 2 ? 'HAS_FLAT' : 'NEEDS_FLAT',
-        photos: [],
-      },
-    });
-    await prisma.lifestyle.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: {
-        userId: user.id,
-        sleepTime: p.sleep,
-        wakeTime: p.wake,
-        cleanliness: p.clean,
-        smoking: p.smoking,
-        drinking: p.drinking,
-        pets: p.pets,
-        diet: p.diet,
-        guestsLevel: p.guests,
-        noiseLevel: p.noise,
-        cooking: p.cooking,
-      },
-    });
-  }
+// Name, job and hobby lists for generated demo flatmates (used after the hand-written PERSONAS run out).
+const FIRST_NAMES: Record<'male' | 'female', string[]> = {
+  male: [
+    'Aman',
+    'Rahul',
+    'Nikhil',
+    'Varun',
+    'Ishaan',
+    'Kunal',
+    'Yash',
+    'Harsh',
+    'Dev',
+    'Akash',
+    'Pranav',
+    'Rohit',
+    'Sahil',
+    'Tanmay',
+    'Arnav',
+    'Manav',
+    'Om',
+    'Ritesh',
+    'Gaurav',
+    'Abhay',
+    'Parth',
+    'Kartik',
+    'Saurabh',
+    'Vivek',
+    'Ayush',
+  ],
+  female: [
+    'Aditi',
+    'Pooja',
+    'Nisha',
+    'Kritika',
+    'Shreya',
+    'Divya',
+    'Simran',
+    'Ankita',
+    'Payal',
+    'Neha',
+    'Tanya',
+    'Rhea',
+    'Sakshi',
+    'Megha',
+    'Isha',
+    'Kavya',
+    'Anjali',
+    'Nandini',
+    'Pallavi',
+    'Swati',
+    'Aishwarya',
+    'Bhavna',
+    'Charu',
+    'Diya',
+    'Esha',
+  ],
+};
+const LAST_NAMES = [
+  'Sharma',
+  'Verma',
+  'Gupta',
+  'Iyer',
+  'Nair',
+  'Reddy',
+  'Mehta',
+  'Joshi',
+  'Kulkarni',
+  'Patel',
+  'Bose',
+  'Chopra',
+  'Malhotra',
+  'Desai',
+  'Pillai',
+  'Saxena',
+  'Agarwal',
+  'Rao',
+  'Menon',
+  'Bhatt',
+];
+const JOBS = [
+  'Software engineer',
+  'UX designer',
+  'Data analyst',
+  'Product manager',
+  'Marketing executive',
+  'Chartered accountant',
+  'Content writer',
+  'Sales manager',
+  'Architect',
+  'HR executive',
+  'Mechanical engineer',
+  'Teacher',
+  'Consultant',
+  'Graphic designer',
+  'Research associate',
+];
+const HOBBIES = [
+  'weekend treks',
+  'cooking new recipes',
+  'cricket on Sundays',
+  'reading thrillers',
+  'gym before work',
+  'trying new cafes',
+  'playing guitar',
+  'board game nights',
+  'long evening walks',
+  'photography',
+  'yoga',
+  'binge watching series',
+];
+const VIBES = [
+  'Tidy, calm and easy to live with.',
+  'Early riser who keeps the kitchen clean.',
+  'Quiet on weekdays, social on weekends.',
+  'Looking for a respectful, low drama flatmate.',
+  'Big on splitting chores fairly.',
+  'Works hybrid, needs a quiet corner on WFH days.',
+];
+
+/**
+ * The demo flatmate at position i for a gender. The first ones are the hand-written PERSONAS; after that we
+ * build realistic ones from the lists above, so a deck never runs out however many swipes someone has.
+ * The same index always gives the same person.
+ */
+function personaAt(gender: 'male' | 'female', i: number): DemoSeed {
+  const handWritten = PERSONAS[gender][i];
+  if (handWritten) return handWritten;
+  const first = FIRST_NAMES[gender][i % FIRST_NAMES[gender].length]!;
+  const last = LAST_NAMES[(i * 7 + 3) % LAST_NAMES.length]!;
+  const hobby = HOBBIES[(i * 5 + 1) % HOBBIES.length]!;
+  const early = i % 3 !== 0;
+  return {
+    name: `${first} ${last}`,
+    job: JOBS[(i * 3 + 2) % JOBS.length]!,
+    bio: `${VIBES[i % VIBES.length]} Loves ${hobby}.`,
+    age: 22 + (i % 9),
+    clean: 3 + (i % 3),
+    sleep: early ? 1350 + (i % 4) * 15 : 30 + (i % 3) * 30,
+    wake: early ? 360 + (i % 4) * 15 : 480 + (i % 3) * 30,
+    smoking: i % 11 === 0,
+    drinking: i % 3 === 0,
+    pets: i % 4 === 0,
+    cooking: i % 2 === 0,
+    guests: 1 + (i % 4),
+    noise: 1 + (i % 3),
+    diet: i % 3 === 1 ? 'VEG' : 'ANY',
+  };
 }
 
-/** True when this swipe is a "milestone": the 10th, 20th, 30th... swipe the user has ever made. */
+/** Phone prefix shared by every demo flatmate of one city and gender. */
+export const demoPrefix = (city: string, gender: 'male' | 'female') =>
+  `${BOT_PHONE_PREFIX}${slug(city)}:${gender}:`;
+
+/** Most demo flatmates we create for one city and gender. */
+const MAX_DEMO_POOL = 150;
+
+/**
+ * Make sure this city and gender has at least `target` demo flatmates (default DEMO_POOL_SIZE).
+ * New ones are written in three batch queries (users, profiles, lifestyles), not three queries per person,
+ * so topping up a deck by dozens of people stays fast. Safe to run more than once (keyed by phone).
+ */
+export async function ensureDemoPool(
+  city: string,
+  gender: 'male' | 'female',
+  target = DEMO_POOL_SIZE,
+): Promise<void> {
+  // Step 1: count the demo flatmates this city and gender already has, and stop if there are enough.
+  const prefix = demoPrefix(city, gender);
+  const want = Math.min(target, MAX_DEMO_POOL);
+  const existing = await prisma.user.count({ where: { phone: { startsWith: prefix } } });
+  if (existing >= want) return;
+
+  // Step 2: create the missing people in one batch.
+  const indexes = Array.from({ length: want - existing }, (_, k) => existing + k);
+  const seeds = indexes.map((i) => ({ i, phone: `${prefix}${i}`, p: personaAt(gender, i) }));
+  await prisma.user.createMany({
+    data: seeds.map(({ i, phone, p }) => ({
+      phone,
+      name: p.name,
+      gender,
+      dob: new Date(Date.UTC(new Date().getUTCFullYear() - p.age, (i * 3) % 12, 1 + (i % 27))),
+    })),
+    skipDuplicates: true,
+  });
+
+  // Step 3: their profiles and lifestyles, again one batch each.
+  const users = await prisma.user.findMany({
+    where: { phone: { in: seeds.map((x) => x.phone) } },
+    select: { id: true, phone: true },
+  });
+  const idByPhone = new Map(users.map((u) => [u.phone, u.id]));
+  const rows = seeds
+    .filter((x) => idByPhone.has(x.phone))
+    .map((x) => ({ ...x, userId: idByPhone.get(x.phone)! }));
+  await prisma.profile.createMany({
+    data: rows.map(({ i, userId, p }) => ({
+      userId,
+      city,
+      bio: p.bio,
+      occupation: p.job,
+      // A wide budget range so the budget filter never hides demo flatmates.
+      budgetMin: 8000,
+      budgetMax: 90000,
+      moveInDate: new Date(Date.now() + (10 + (i % 20) * 3) * 86400000),
+      mode: i % 2 ? ('HAS_FLAT' as const) : ('NEEDS_FLAT' as const),
+      photos: [],
+    })),
+    skipDuplicates: true,
+  });
+  await prisma.lifestyle.createMany({
+    data: rows.map(({ userId, p }) => ({
+      userId,
+      sleepTime: p.sleep,
+      wakeTime: p.wake,
+      cleanliness: p.clean,
+      smoking: p.smoking,
+      drinking: p.drinking,
+      pets: p.pets,
+      diet: p.diet,
+      guestsLevel: p.guests,
+      noiseLevel: p.noise,
+      cooking: p.cooking,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+/**
+ * True when this swipe should bring a demo match: the 2nd swipe a user ever makes (so a demo shows a match
+ * almost straight away), then every 10th (10, 20, 30...).
+ */
 export function isMilestoneSwipe(totalSwipes: number): boolean {
-  return totalSwipes > 0 && totalSwipes % MATCH_EVERY_N_SWIPES === 0;
+  return totalSwipes === FIRST_DEMO_MATCH_AT || (totalSwipes > 0 && totalSwipes % MATCH_EVERY_N_SWIPES === 0);
 }
 
 /**
@@ -455,6 +636,8 @@ export async function createMilestoneMatch(
         ).score
       : 80;
   // Likes both ways plus the match. Each write is "insert or keep" on a unique key, so no transaction is needed.
+  // The user's side is a gift, not a swipe they made, so it is dated in the past and never counts toward the
+  // 24 hour swipe limit.
   for (const [from, to] of [
     [userId, bot.id],
     [bot.id, userId],
@@ -462,7 +645,7 @@ export async function createMilestoneMatch(
     await prisma.swipe.upsert({
       where: { fromUser_toUser: { fromUser: from, toUser: to } },
       update: { action: 'LIKE' },
-      create: { fromUser: from, toUser: to, action: 'LIKE' },
+      create: { fromUser: from, toUser: to, action: 'LIKE', ...(from === userId ? { createdAt: new Date(0) } : {}) },
     });
   }
   const match = await prisma.match.upsert({
@@ -473,19 +656,73 @@ export async function createMilestoneMatch(
   return { matchId: match.id, botId: bot.id };
 }
 
+/**
+ * Builds the chat persona of a demo flatmate from their profile and lifestyle, with safe defaults.
+ * The seed is a small number from the user id, so the same flatmate always gives the same details.
+ */
+function personaFor(bot: {
+  id: string;
+  name: string;
+  gender: string | null;
+  profile: { city: string | null; occupation: string | null; mode: string | null } | null;
+  lifestyle: {
+    cooking: boolean;
+    pets: boolean;
+    smoking: boolean;
+    drinking: boolean;
+    wakeTime: number;
+    cleanliness: number;
+    guestsLevel: number;
+    diet: string | null;
+  } | null;
+}): Persona {
+  const seed = [...bot.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7);
+  // Demo profiles store a very wide budget on purpose (so filters never hide them), so we talk about a realistic one.
+  const budgetMin = 12000 + (seed % 6) * 2000;
+  return {
+    first: bot.name.split(' ')[0]!,
+    female: bot.gender === 'female',
+    city: bot.profile?.city ?? 'the city',
+    job: bot.profile?.occupation ?? 'Software engineer',
+    hasFlat: bot.profile?.mode === 'HAS_FLAT',
+    cooking: bot.lifestyle?.cooking ?? true,
+    pets: bot.lifestyle?.pets ?? false,
+    smoking: bot.lifestyle?.smoking ?? false,
+    drinking: bot.lifestyle?.drinking ?? false,
+    early: (bot.lifestyle?.wakeTime ?? 420) <= 420,
+    cleanliness: bot.lifestyle?.cleanliness ?? 4,
+    guests: bot.lifestyle?.guestsLevel ?? 2,
+    veg: (bot.lifestyle?.diet ?? '').toUpperCase() === 'VEG',
+    budgetMin,
+    budgetMax: budgetMin + 10000,
+    seed,
+  };
+}
+
 /** The demo flatmate says hi a few seconds after the match, like a real person checking their phone. */
 export function sendOpener(matchId: string, botId: string, toUserId: string): void {
   setTimeout(async () => {
-    const bot = await prisma.user.findUnique({ where: { id: botId }, select: { name: true } });
-    const first = bot?.name.split(' ')[0] ?? 'there';
-    void say(matchId, botId, toUserId, [
-      pick([
-        `heyy 👋 ${first} here! so glad we matched 😄`,
-        `hiii 😊 it's ${first}! your profile seemed really chill`,
-        `hey hey 👋 ${first} this side, still looking for a place?`,
-      ]),
-    ]);
-  }, 3500);
+    const bot = await prisma.user.findUnique({
+      where: { id: botId },
+      include: { profile: true, lifestyle: true },
+    });
+    if (!bot) return;
+    const p = personaFor(bot);
+    const life = lifeOf(p);
+    const hi = pick([`hey! I'm ${p.first} 👋`, `hi, ${p.first} here 😊`, `hey there, I'm ${p.first}!`]);
+    // One genuine question, like a person would open with: about the flat, the area, or what they do.
+    const ask = p.hasFlat
+      ? pick([
+          `I have a ${life.bhk}bhk in ${life.area}, ${p.city}, and the second room is free from next month. are you still looking?`,
+          `my flat is in ${life.area}. what area of ${p.city} works best for you?`,
+        ])
+      : pick([
+          `I'm also looking for a place in ${p.city}, somewhere around ${life.area}. which area are you looking at?`,
+          `I'm a ${p.job.toLowerCase()} looking for a flat in ${p.city}. what kind of place are you hoping to find?`,
+          `nice to match! are you new to ${p.city} or have you been here a while?`,
+        ]);
+    void say(matchId, botId, toUserId, [hi, ask]);
+  }, 3000);
 }
 
 // Intents already answered per match, so a repeated question gets "like I said" framing.
@@ -508,29 +745,8 @@ export async function maybeBotReply(
     include: { profile: true, lifestyle: true },
   });
   if (!bot || !isBotPhone(bot.phone)) return;
-  // Step 1: build the persona from the demo user's profile and lifestyle, with safe defaults.
-  // The seed is a small number from the user id, so the same flatmate always gives the same details.
-  const persona: Persona = {
-    first: bot.name.split(' ')[0]!,
-    female: bot.gender === 'female',
-    city: bot.profile?.city ?? 'the city',
-    job: bot.profile?.occupation ?? 'Software engineer',
-    hasFlat: bot.profile?.mode === 'HAS_FLAT',
-    cooking: bot.lifestyle?.cooking ?? true,
-    pets: bot.lifestyle?.pets ?? false,
-    smoking: bot.lifestyle?.smoking ?? false,
-    drinking: bot.lifestyle?.drinking ?? false,
-    early: (bot.lifestyle?.wakeTime ?? 420) <= 420,
-    cleanliness: bot.lifestyle?.cleanliness ?? 4,
-    guests: bot.lifestyle?.guestsLevel ?? 2,
-    veg: (bot.lifestyle?.diet ?? '').toUpperCase() === 'VEG',
-    budgetMin: 0,
-    budgetMax: 0,
-    seed: [...bot.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7),
-  };
-  // Demo profiles store a very wide budget on purpose (so filters never hide them), so we talk about a realistic one.
-  persona.budgetMin = 12000 + (persona.seed % 6) * 2000;
-  persona.budgetMax = persona.budgetMin + 10000;
+  // Step 1: build the persona from the demo user's profile and lifestyle.
+  const persona = personaFor(bot);
   // Step 2: load recent messages in time order. We drop the newest one because it is the text we are replying to.
   const recent = await prisma.message.findMany({
     where: { matchId },

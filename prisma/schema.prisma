@@ -17,6 +17,10 @@ enum Plan {
   FREE
   VERIFIED
   BOOST
+  // Boost packs. These are only used on payments (a user's plan is never one of these).
+  BOOSTS_2
+  BOOSTS_4
+  BOOSTS_8
 }
 
 enum Mode {
@@ -63,6 +67,8 @@ model User {
   planExpiresAt DateTime?
   /// Extra swipes bought with a Swipe Pack. Used after the 10 free daily swipes run out.
   bonusSwipes   Int       @default(0)
+  /// Extra boosts bought with a boost pack. Used after the 2 free daily boosts run out.
+  bonusBoosts   Int       @default(0)
   createdAt DateTime @default(now())
 
   profile       Profile?

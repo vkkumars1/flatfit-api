@@ -49,6 +49,8 @@ const EnvSchema = z.object({
     .default(false),
 
   // Razorpay keys are optional. Without them, payments run in mock mode.
+  // Google OAuth Web Client ID, used to check "Continue with Google" tokens. Optional: without it the route is off.
+  GOOGLE_CLIENT_ID: z.string().optional().default(''),
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),

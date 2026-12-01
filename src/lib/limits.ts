@@ -1,7 +1,9 @@
 // Swipe limits and paid plans.
 // Free: 10 new swipes in any rolling 24 hours.
-// Swipe Pack (VERIFIED): adds 100 bonus swipes that never expire. They are used after the free ones run out.
+// Swipe Pack (VERIFIED): adds 40 bonus swipes that never expire. They are used after the free ones run out.
 // Unlimited (BOOST): no limit for 30 days. Paying again adds another 30 days.
+// Boosts (super likes): 2 free in any rolling 24 hours, then boosts bought in packs of 2, 4 or 8.
+// A boost does not use up a normal swipe.
 
 import { prisma } from './prisma.js';
 
@@ -14,9 +16,15 @@ export const PLAN_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** What each paid plan gives. The app shows these same numbers on the plan cards. */
 export const PLAN_GRANTS = {
-  VERIFIED: { bonusSwipes: 100, unlimitedDays: 0 },
-  BOOST: { bonusSwipes: 0, unlimitedDays: 30 },
+  VERIFIED: { bonusSwipes: 40, unlimitedDays: 0, bonusBoosts: 0 },
+  BOOST: { bonusSwipes: 0, unlimitedDays: 30, bonusBoosts: 0 },
+  BOOSTS_2: { bonusSwipes: 0, unlimitedDays: 0, bonusBoosts: 2 },
+  BOOSTS_4: { bonusSwipes: 0, unlimitedDays: 0, bonusBoosts: 4 },
+  BOOSTS_8: { bonusSwipes: 0, unlimitedDays: 0, bonusBoosts: 8 },
 } as const;
+
+/** Free boosts in any rolling 24 hours. */
+export const FREE_DAILY_BOOSTS = 2;
 
 type PlanUser = { plan: string; planExpiresAt: Date | null };
 
@@ -66,7 +74,8 @@ export async function swipeQuota(userId: string, now = new Date()) {
       select: { plan: true, planExpiresAt: true, bonusSwipes: true },
     }),
     prisma.swipe.findMany({
-      where: { fromUser: userId, createdAt: { gte: since } },
+      // Boosts (SUPER) have their own allowance, so they do not use up normal swipes.
+      where: { fromUser: userId, createdAt: { gte: since }, action: { not: 'SUPER' } },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
       take: FREE_DAILY_SWIPES,
@@ -83,4 +92,27 @@ export async function swipeQuota(userId: string, now = new Date()) {
 /** Older helper kept for callers that only need the number of swipes left. */
 export async function swipesLeft(userId: string): Promise<number | null> {
   return (await swipeQuota(userId)).left;
+}
+
+/** The pure math for boosts, kept separate so it is easy to test. */
+export function boostQuotaFrom(input: { recentBoosts: number; bonusBoosts: number }) {
+  const freeLeft = Math.max(0, FREE_DAILY_BOOSTS - input.recentBoosts);
+  return { freeLeft, bonusLeft: input.bonusBoosts, left: freeLeft + input.bonusBoosts };
+}
+
+/** Boosts left right now: free ones (2 per rolling 24 hours) plus bought ones, and when the next free one frees up. */
+export async function boostQuota(userId: string, now = new Date()) {
+  const since = new Date(now.getTime() - WINDOW_MS);
+  const [user, recent] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { bonusBoosts: true } }),
+    prisma.swipe.findMany({
+      where: { fromUser: userId, action: 'SUPER', createdAt: { gte: since } },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+      take: FREE_DAILY_BOOSTS,
+    }),
+  ]);
+  const q = boostQuotaFrom({ recentBoosts: recent.length, bonusBoosts: user?.bonusBoosts ?? 0 });
+  const resetsAt = recent.length ? new Date(recent[0]!.createdAt.getTime() + WINDOW_MS) : null;
+  return { ...q, resetsAt };
 }

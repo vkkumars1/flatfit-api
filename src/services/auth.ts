@@ -19,7 +19,13 @@ export async function issueTokens(userId: string, familyId?: string) {
   const jti = randomUUID();
   const family = familyId ?? randomUUID();
   // The refresh token family doubles as the session id, so logout can end every token of this login.
-  const access = signAccess({ sub: user.id, role: user.role, plan: user.plan, sid: family });
+  // A user's plan is FREE, VERIFIED or BOOST. The BOOSTS_n values only ever appear on payments.
+  const access = signAccess({
+    sub: user.id,
+    role: user.role,
+    plan: user.plan as 'FREE' | 'VERIFIED' | 'BOOST',
+    sid: family,
+  });
   const refresh = signRefresh({ sub: user.id, jti });
   const expiresAt = new Date(Date.now() + ms(env.REFRESH_TTL));
   await prisma.refreshToken.create({

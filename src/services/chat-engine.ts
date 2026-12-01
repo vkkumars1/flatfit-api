@@ -987,6 +987,10 @@ export function composeChatReply(
             'when are you planning to move?',
             'which area are you looking at?',
             'what’s your budget like?',
+            'what do you usually do on weekends?',
+            'do you work from home or go to the office?',
+            'are you more of a cook at home person or order in?',
+            'any hobbies? I’m always looking for people to try new places with',
           ];
     lines.push(fresh((topical ?? general).map(g)));
   }

@@ -1,16 +1,19 @@
-// Tests for swipe packs, the Unlimited plan, payment signatures and the every-10-swipes demo match.
+// Tests for swipe packs, the Unlimited plan, boosts, payment signatures and demo matches.
 
 import { describe, it, expect } from 'vitest';
 import { createHmac } from 'node:crypto';
 import {
   quotaFrom,
+  boostQuotaFrom,
   hasUnlimited,
   effectivePlan,
   nextPlanExpiry,
   PLAN_PERIOD_MS,
+  PLAN_GRANTS,
   FREE_DAILY_SWIPES,
+  FREE_DAILY_BOOSTS,
 } from '../src/lib/limits.js';
-import { safeEqualHex } from '../src/services/payments.js';
+import { safeEqualHex, PLAN_PRICES } from '../src/services/payments.js';
 import { isMilestoneSwipe } from '../src/services/bot.js';
 
 const now = new Date('2026-12-01T10:00:00Z');
@@ -21,9 +24,9 @@ describe('swipe quota', () => {
   it('free users get 10 a day, then bonus swipes', () => {
     expect(quotaFrom({ unlimited: false, recentCount: 0, bonusSwipes: 0 }).left).toBe(FREE_DAILY_SWIPES);
     expect(quotaFrom({ unlimited: false, recentCount: 10, bonusSwipes: 0 }).left).toBe(0);
-    const pack = quotaFrom({ unlimited: false, recentCount: 10, bonusSwipes: 100 });
-    expect(pack).toEqual({ freeLeft: 0, bonusLeft: 100, left: 100 });
-    expect(quotaFrom({ unlimited: false, recentCount: 3, bonusSwipes: 100 }).left).toBe(107);
+    const pack = quotaFrom({ unlimited: false, recentCount: 10, bonusSwipes: 40 });
+    expect(pack).toEqual({ freeLeft: 0, bonusLeft: 40, left: 40 });
+    expect(quotaFrom({ unlimited: false, recentCount: 3, bonusSwipes: 40 }).left).toBe(47);
   });
   it('unlimited users have no limit', () => {
     expect(quotaFrom({ unlimited: true, recentCount: 50, bonusSwipes: 0 }).left).toBeNull();
@@ -69,5 +72,27 @@ describe('every 10th swipe is a demo match', () => {
       true,
     ]);
     expect(isMilestoneSwipe(0)).toBe(false);
+  });
+});
+
+describe('boosts', () => {
+  it('2 free per day, then bought boosts', () => {
+    expect(FREE_DAILY_BOOSTS).toBe(2);
+    expect(boostQuotaFrom({ recentBoosts: 0, bonusBoosts: 0 }).left).toBe(2);
+    expect(boostQuotaFrom({ recentBoosts: 2, bonusBoosts: 0 }).left).toBe(0);
+    expect(boostQuotaFrom({ recentBoosts: 2, bonusBoosts: 4 })).toEqual({
+      freeLeft: 0,
+      bonusLeft: 4,
+      left: 4,
+    });
+  });
+  it('boost packs give 2, 4 and 8 boosts for Rs 49, 89 and 149', () => {
+    expect([
+      PLAN_GRANTS.BOOSTS_2.bonusBoosts,
+      PLAN_GRANTS.BOOSTS_4.bonusBoosts,
+      PLAN_GRANTS.BOOSTS_8.bonusBoosts,
+    ]).toEqual([2, 4, 8]);
+    expect([PLAN_PRICES.BOOSTS_2, PLAN_PRICES.BOOSTS_4, PLAN_PRICES.BOOSTS_8]).toEqual([4900, 8900, 14900]);
+    expect(PLAN_GRANTS.VERIFIED.bonusSwipes).toBe(40);
   });
 });

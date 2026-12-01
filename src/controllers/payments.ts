@@ -12,7 +12,7 @@ import {
   verifyCheckoutSignature,
   grantPurchase,
 } from '../services/payments.js';
-import { swipeQuota, effectivePlan, PLAN_GRANTS } from '../lib/limits.js';
+import { swipeQuota, boostQuota, effectivePlan, PLAN_GRANTS } from '../lib/limits.js';
 import { randomUUID } from 'node:crypto';
 
 /**
@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 export async function createOrder(req: Request, res: Response, next: NextFunction) {
   try {
     const u = (req as any).user;
-    const { plan } = req.body as { plan: 'VERIFIED' | 'BOOST' };
+    const { plan } = req.body as { plan: keyof typeof PLAN_PRICES };
     const amount = PLAN_PRICES[plan];
     if (isMockMode()) {
       const orderId = `mock_${randomUUID()}`;
@@ -106,7 +106,8 @@ async function purchaseSummary(userId: string, bought: string) {
     where: { id: userId },
     select: { plan: true, planExpiresAt: true },
   });
-  const quota = await swipeQuota(userId);
+  const [quota, boosts] = await Promise.all([swipeQuota(userId), boostQuota(userId)]);
+  const grant = PLAN_GRANTS[bought as keyof typeof PLAN_GRANTS];
   return {
     ok: true,
     bought,
@@ -114,6 +115,8 @@ async function purchaseSummary(userId: string, bought: string) {
     planExpiresAt: user.planExpiresAt,
     swipesLeft: quota.left,
     bonusSwipes: quota.bonusLeft,
-    addedSwipes: bought === 'VERIFIED' ? PLAN_GRANTS.VERIFIED.bonusSwipes : null,
+    addedSwipes: grant?.bonusSwipes || null,
+    boostsLeft: boosts.left,
+    addedBoosts: grant?.bonusBoosts || null,
   };
 }

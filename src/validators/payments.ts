@@ -4,7 +4,8 @@ import { z } from 'zod';
 
 /** Body for creating a payment order for a paid plan. */
 export const paymentOrderSchema = z.object({
-  plan: z.enum(['VERIFIED', 'BOOST']),
+  // VERIFIED = Swipe Pack, BOOST = Unlimited, BOOSTS_n = a pack of n boosts.
+  plan: z.enum(['VERIFIED', 'BOOST', 'BOOSTS_2', 'BOOSTS_4', 'BOOSTS_8']),
 });
 
 /**

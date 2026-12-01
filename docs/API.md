@@ -37,6 +37,7 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | GET | `/health` | public |
 | POST | `/auth/email/signup` | public |
 | POST | `/auth/email/signin` | public |
+| POST | `/auth/google` | public (Google ID token checked against `GOOGLE_CLIENT_ID`) |
 | POST | `/auth/refresh` | refresh token |
 | POST | `/auth/logout` | refresh or access token |
 | POST | `/auth/refresh` | cookie |
@@ -48,6 +49,7 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | POST | `/me/photos/upload-url` | bearer |
 | GET | `/discover?cursor=&city=&min=&max=` | bearer |
 | POST | `/swipes` | bearer |
+| POST | `/swipes/respond` | bearer |
 | GET | `/matches?cursor=` | bearer |
 | GET | `/matches/:id/compatibility` | bearer |
 | GET | `/matches/:id/messages?cursor=` | bearer |

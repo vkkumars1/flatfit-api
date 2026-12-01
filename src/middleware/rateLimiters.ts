@@ -52,6 +52,20 @@ export const signinLimiter: RequestHandler = rateLimit({
   },
 });
 
+/** Continue with Google: 20 per 10 minutes per IP. Google already checks the person, this only stops floods. */
+export const googleLimiter: RequestHandler = rateLimit({
+  windowMs: 10 * 60_000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'Too many sign in attempts. Please wait a few minutes and try again.',
+    },
+  },
+});
+
 /** Sending chat messages: 30 per minute, counted per user (or IP if not logged in). */
 export const messageLimiter: RequestHandler = rateLimit({
   windowMs: 60_000,
