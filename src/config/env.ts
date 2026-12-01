@@ -50,7 +50,11 @@ const EnvSchema = z.object({
 
   // Razorpay keys are optional. Without them, payments run in mock mode.
   // Google OAuth Web Client ID, used to check "Continue with Google" tokens. Optional: without it the route is off.
-  GOOGLE_CLIENT_ID: z.string().optional().default(''),
+  // It is public (Google shows it to every browser), so FlatFit's own id is the default.
+  GOOGLE_CLIENT_ID: z
+    .string()
+    .optional()
+    .transform((v) => v || '238176158151-dcb4vf28j0v0ku4jer1kgi8o7pgjleqp.apps.googleusercontent.com'),
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),

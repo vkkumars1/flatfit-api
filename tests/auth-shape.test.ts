@@ -24,16 +24,10 @@ describe('auth route shapes', () => {
     }
   });
 
-  it('Continue with Google answers 503 when no Google client id is set, and rejects a bad body', async () => {
+  it('Continue with Google rejects a fake Google token and a bad body', async () => {
     const { buildApp } = await import('../src/app.js');
     const app = buildApp();
-    expect(
-      (
-        await request(app)
-          .post('/auth/google')
-          .send({ credential: 'x'.repeat(200) })
-      ).status,
-    ).toBe(503);
+    expect((await request(app).post('/auth/google').send({ credential: 'x'.repeat(200) })).status).toBe(401);
     expect((await request(app).post('/auth/google').send({})).status).toBe(400);
   });
 
