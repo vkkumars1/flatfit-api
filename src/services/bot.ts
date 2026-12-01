@@ -2,6 +2,7 @@
 // Discover, swipes and messages call into this file; replies come from chat-llm.ts or chat-engine.ts.
 import { normalizeCity } from '../lib/cities.js';
 import { prisma } from '../lib/prisma.js';
+import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
 import { emitMessage, emitRead, emitTyping } from '../sockets/index.js';
 import { composeChatReply, lifeOf, type Persona } from './chat-engine.js';
@@ -25,6 +26,22 @@ export const BOT_PHONE_PREFIX = 'bot:';
 export const DEMO_POOL_SIZE = 8;
 /** Every 10th swipe gives a demo match, so a live demo always shows matching and chat working. */
 export const MATCH_EVERY_N_SWIPES = 10;
+
+/**
+ * True when this account should see demo flatmates and planned demo matches.
+ * DEMO_USERS="all" turns demo on for everyone; a comma list of emails turns it on only for them.
+ */
+export function demoOn(email: string | null | undefined): boolean {
+  const list = env.DEMO_USERS.trim().toLowerCase();
+  if (list === 'all') return true;
+  return (
+    !!email &&
+    list
+      .split(',')
+      .map((e) => e.trim())
+      .includes(email.toLowerCase())
+  );
+}
 
 /** True when this phone belongs to a demo flatmate. */
 export const isBotPhone = (phone: string | null | undefined) => !!phone?.startsWith(BOT_PHONE_PREFIX);

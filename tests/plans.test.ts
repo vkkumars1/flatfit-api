@@ -101,3 +101,21 @@ describe('agreement rules', () => {
     expect(sameRules(null, ['a'])).toBe(false);
   });
 });
+
+describe('demo mode switch (DEMO_USERS)', () => {
+  it('is on for everyone by default and only for listed emails otherwise', async () => {
+    const { env } = await import('../src/config/env.js');
+    const { demoOn } = await import('../src/services/bot.js');
+    const before = env.DEMO_USERS;
+    try {
+      env.DEMO_USERS = 'all';
+      expect(demoOn('anyone@example.com')).toBe(true);
+      env.DEMO_USERS = 'interview@example.com, other@example.com';
+      expect(demoOn('Interview@Example.com')).toBe(true);
+      expect(demoOn('real@example.com')).toBe(false);
+      expect(demoOn(null)).toBe(false);
+    } finally {
+      env.DEMO_USERS = before;
+    }
+  });
+});

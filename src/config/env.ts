@@ -55,6 +55,9 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => v || '238176158151-dcb4vf28j0v0ku4jer1kgi8o7pgjleqp.apps.googleusercontent.com'),
+  // Who sees demo flatmates: "all" (default, good for showing the project), or a comma list of emails.
+  // With a list, everyone else is in real mode: only real people in the deck and no planned matches.
+  DEMO_USERS: z.string().optional().default('all'),
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),

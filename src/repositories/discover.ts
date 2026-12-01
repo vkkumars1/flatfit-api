@@ -4,7 +4,7 @@
 import { normalizeCity } from '../lib/cities.js';
 import { prisma } from '../lib/prisma.js';
 import { normGender, isBinaryGender } from '../lib/gender.js';
-import { ensureDemoPool, demoPrefix } from '../services/bot.js';
+import { ensureDemoPool, demoPrefix, demoOn, BOT_PHONE_PREFIX } from '../services/bot.js';
 import type { Filters } from '../validators/me.js';
 
 /** Turns the saved filter drawer choice into a budget window, or null for "any budget". */
@@ -76,8 +76,10 @@ export async function loadCandidatePool(
   // Step 3: make sure there are enough people to swipe. The deck should hold at least as many unswiped people
   // as the swipes this user can still make (bought swipes included), with a few spare. If the city is short,
   // we top it up with more demo flatmates. Unlimited plans count as 40.
+  // Real mode accounts never see demo flatmates, so nothing to top up for them.
+  const demo = demoOn(me.email);
   const poolCity = city ?? (me.profile.city ? normalizeCity(me.profile.city) : null);
-  if (poolCity && isBinaryGender(g)) {
+  if (demo && poolCity && isBinaryGender(g)) {
     const gender = g as 'male' | 'female';
     await ensureDemoPool(poolCity, gender);
     const want = Math.min(60, Math.max(20, (swipesAvailable ?? 40) + 5));
@@ -98,6 +100,7 @@ export async function loadCandidatePool(
       id: { notIn: excluded },
       ...(city ? { profile: inCity(city) } : { profile: { isNot: null } }),
       ...genderWhere,
+      ...(demo ? {} : { NOT: { phone: { startsWith: BOT_PHONE_PREFIX } } }),
     },
     orderBy: { createdAt: 'desc' },
     include: { profile: true, lifestyle: true, dealBreakers: true },

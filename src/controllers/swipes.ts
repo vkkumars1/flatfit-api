@@ -9,6 +9,7 @@ import {
   createMilestoneMatch,
   sendOpener,
   isBotPhone,
+  demoOn,
 } from '../services/bot.js';
 import { swipeQuota, boostQuota, FREE_DAILY_SWIPES, FREE_DAILY_BOOSTS } from '../lib/limits.js';
 import { AppError, BadRequest } from '../lib/errors.js';
@@ -76,7 +77,7 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     const isBoost = action === 'SUPER';
 
     // Step 1: read everything we need at once: both allowances, whether this is a repeat, and the swipe count.
-    const [quota, boosts, repeat, swipesSoFar, target] = await Promise.all([
+    const [quota, boosts, repeat, swipesSoFar, target, mine] = await Promise.all([
       swipeQuota(u.id),
       boostQuota(u.id),
       prisma.swipe.findUnique({
@@ -86,6 +87,7 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
       // Swipes I really made (gifted demo-match likes are dated 1970 and are left out).
       prisma.swipe.count({ where: { fromUser: u.id, createdAt: { gt: new Date(0) } } }),
       prisma.user.findUnique({ where: { id: toUserId }, select: { phone: true } }),
+      prisma.user.findUnique({ where: { id: u.id }, select: { email: true } }),
     ]);
     if (!target) throw new AppError('NOT_FOUND', 'That person is no longer here', 404);
 
@@ -134,7 +136,8 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     // Step 3: decide whether a demo flatmate likes back: on a milestone swipe (3rd or 4th, then every 10th),
     // or most of the time when they are boosted.
     const totalSwipes = swipesSoFar + (repeat ? 0 : 1);
-    const milestone = !repeat && isMilestoneSwipe(totalSwipes, u.id);
+    // Planned demo matches only happen for demo accounts (see DEMO_USERS).
+    const milestone = !repeat && demoOn(mine?.email) && isMilestoneSwipe(totalSwipes, u.id);
     const targetIsDemo = isBotPhone(target.phone);
     const boostWins = isBoost && targetIsDemo && Math.random() < BOOST_LIKE_BACK_CHANCE;
     const demoLikedBack =
