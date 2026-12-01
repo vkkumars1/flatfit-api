@@ -1,6 +1,7 @@
 // Zod schemas for the /me routes: profile, lifestyle, deal-breakers, photo uploads and filters.
 
 import { z } from 'zod';
+import { normalizeCity } from '../lib/cities.js';
 import { normGender } from '../lib/gender.js';
 
 // Accept both the frontend form ("have-flat") and the backend enum form ("HAS_FLAT") of mode,
@@ -15,7 +16,8 @@ export const profileSchema = z
     name: z.string().min(2).max(80),
     gender: z.string().min(1).transform(normGender),
     dob: z.string().datetime().or(z.string().min(4)),
-    city: z.string().min(2).max(80),
+    // "bengaluru" and "Bangalore" are the same city, so names are stored one way.
+    city: z.string().min(2).max(80).transform(normalizeCity),
     bio: z.string().max(400).default(''),
     budgetMin: z.number().int().positive(),
     budgetMax: z.number().int().positive(),
@@ -67,7 +69,7 @@ export const uploadUrlSchema = z.object({
  * A missing field means the default: my city, any budget and no extra deal-breaker.
  */
 export const filtersSchema = z.object({
-  city: z.string().min(2).max(80).optional(), // a city name or 'ALL'
+  city: z.string().min(2).max(80).transform(normalizeCity).optional(), // a city name or 'ALL'
   budget: z.enum(['ANY', '10-20', '20-35', '35+']).optional(),
   dealBreaker: z.enum(['NONE', 'NO_SMOKING', 'NO_PETS', 'NO_PARTIES']).optional(),
 });

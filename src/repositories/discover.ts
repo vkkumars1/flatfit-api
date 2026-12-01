@@ -1,6 +1,7 @@
 // Database queries for the discover deck.
 // It finds which users a person can see, after blocks, past swipes, gender and city rules.
 
+import { normalizeCity } from '../lib/cities.js';
 import { prisma } from '../lib/prisma.js';
 import { normGender, isBinaryGender } from '../lib/gender.js';
 import { ensureDemoPool, demoPrefix } from '../services/bot.js';
@@ -58,7 +59,9 @@ export async function loadCandidatePool(
   // Step 2: work out the city, the gender rule and the list of ids to leave out.
   const filters = (me.profile.filters ?? {}) as Filters;
   const wanted = cityOverride ?? filters.city ?? me.profile.city ?? undefined;
-  const city = wanted === 'ALL' ? null : (wanted ?? null);
+  const city = wanted === 'ALL' ? null : wanted ? normalizeCity(wanted) : null;
+  // City names are compared without caring about upper or lower case ("pune" and "Pune" are one city).
+  const inCity = (c: string) => ({ city: { equals: c, mode: 'insensitive' as const } });
   const g = normGender(me.gender);
   const genderWhere = isBinaryGender(g) ? { gender: { in: genderAliases(g) } } : {};
   const excluded = Array.from(
@@ -73,13 +76,13 @@ export async function loadCandidatePool(
   // Step 3: make sure there are enough people to swipe. The deck should hold at least as many unswiped people
   // as the swipes this user can still make (bought swipes included), with a few spare. If the city is short,
   // we top it up with more demo flatmates. Unlimited plans count as 40.
-  const poolCity = city ?? me.profile.city;
+  const poolCity = city ?? (me.profile.city ? normalizeCity(me.profile.city) : null);
   if (poolCity && isBinaryGender(g)) {
     const gender = g as 'male' | 'female';
     await ensureDemoPool(poolCity, gender);
     const want = Math.min(60, Math.max(20, (swipesAvailable ?? 40) + 5));
     const available = await prisma.user.count({
-      where: { id: { notIn: excluded }, profile: { city: poolCity }, ...genderWhere },
+      where: { id: { notIn: excluded }, profile: inCity(poolCity), ...genderWhere },
     });
     if (available < want) {
       const demoCount = await prisma.user.count({
@@ -93,7 +96,7 @@ export async function loadCandidatePool(
   const candidates = await prisma.user.findMany({
     where: {
       id: { notIn: excluded },
-      ...(city ? { profile: { city } } : { profile: { isNot: null } }),
+      ...(city ? { profile: inCity(city) } : { profile: { isNot: null } }),
       ...genderWhere,
     },
     orderBy: { createdAt: 'desc' },

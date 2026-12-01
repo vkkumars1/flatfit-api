@@ -13,6 +13,8 @@
  */
 
 /** The demo flatmate we are speaking as, built from their profile and lifestyle rows. */
+import { cityInfo } from '../lib/cities.js';
+
 export type Persona = {
   first: string;
   female: boolean;
@@ -55,22 +57,6 @@ type Intent = {
 const pickSeeded = <T>(xs: readonly T[], seed: number, salt: number): T =>
   xs[(seed * 31 + salt * 17) % xs.length]!;
 
-// Office locations per city. Cities not listed get a generic answer.
-const OFFICES: Record<string, string[]> = {
-  gurugram: ['Cyber City', 'Golf Course Road', 'Udyog Vihar', 'Sohna Road'],
-  bangalore: ['Koramangala', 'HSR Layout', 'Whitefield', 'Bellandur'],
-  pune: ['Hinjewadi', 'Baner', 'Kharadi', 'Viman Nagar'],
-  delhi: ['Connaught Place', 'Saket', 'Nehru Place', 'Okhla'],
-  mumbai: ['BKC', 'Andheri East', 'Lower Parel', 'Powai'],
-};
-// Residential areas per city, used for where the flat is or where they want to live.
-const AREAS: Record<string, string[]> = {
-  gurugram: ['Sector 45', 'DLF Phase 3', 'Sushant Lok', 'Sector 56'],
-  bangalore: ['Indiranagar', 'HSR Sector 2', 'BTM Layout', 'Marathahalli'],
-  pune: ['Aundh', 'Wakad', 'Kalyani Nagar', 'Baner'],
-  delhi: ['Malviya Nagar', 'Lajpat Nagar', 'Hauz Khas', 'Kalkaji'],
-  mumbai: ['Andheri West', 'Bandra East', 'Powai', 'Goregaon'],
-};
 // Likely employers by job title. The first pattern that matches the job wins.
 const EMPLOYERS: [RegExp, string[]][] = [
   [
@@ -152,14 +138,15 @@ export type Life = {
  * The rent share is the middle of their budget, kept between 12k and 35k.
  */
 export function lifeOf(p: Persona): Life {
-  const key = p.city.trim().toLowerCase();
+  const local = cityInfo(p.city);
   const s = p.seed;
   const share = Math.round((p.budgetMin + p.budgetMax) / 2 / 1000) * 1000 || 18000;
   const bhk = s % 3 === 0 ? 3 : 2;
   return {
     company: employerFor(p.job, s),
-    office: pickSeeded(OFFICES[key] ?? ['the main business district'], s, 2),
-    area: pickSeeded(AREAS[key] ?? ['a central area'], s, 3),
+    // Every supported city has real areas and office hubs. An unknown city gets a generic answer.
+    office: pickSeeded(local?.offices ?? ['the main business district'], s, 2),
+    area: pickSeeded(local?.areas ?? ['a central area'], s, 3),
     commute: 15 + (s % 4) * 10,
     wfhDays: 1 + (s % 3),
     hometown: pickSeeded(HOMETOWNS, s, 4),

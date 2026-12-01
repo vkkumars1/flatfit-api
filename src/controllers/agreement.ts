@@ -26,17 +26,33 @@ export async function getAgreement(req: Request, res: Response, next: NextFuncti
   }
 }
 
-/** POST /matches/:id/agreement: creates or replaces the house rules for a match. */
+/** True when two rule lists hold the same rules, in any order. */
+export function sameRules(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const x = [...a].map(String).sort();
+  const y = [...b].map(String).sort();
+  return x.every((v, i) => v === y[i]);
+}
+
+/**
+ * POST /matches/:id/agreement: creates or replaces the house rules for a match.
+ * Changing the rules clears both acceptances (nobody is bound to rules they have not seen). Saving the same
+ * rules again keeps them, so the second person's "Save and accept" does not undo the first person's.
+ * The other person's screen gets the rules live.
+ */
 export async function upsertAgreement(req: Request, res: Response, next: NextFunction) {
   try {
     const u = (req as any).user;
     const match = await assertMember(req.params.id!, u.id);
     const { rules } = req.body as any;
+    const current = await prisma.agreement.findUnique({ where: { matchId: match.id } });
+    const changed = !current || !sameRules(current.rules, rules);
     const a = await prisma.agreement.upsert({
       where: { matchId: match.id },
-      update: { rules, acceptedByA: false, acceptedByB: false }, // Any edit clears both acceptances, so nobody is bound to new rules without seeing them.
+      update: changed ? { rules, acceptedByA: false, acceptedByB: false } : {},
       create: { matchId: match.id, rules },
     });
+    if (changed) emitAgreement(match.userA === u.id ? match.userB : match.userA, a);
     res.json(a);
   } catch (e) {
     next(e);

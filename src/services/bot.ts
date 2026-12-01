@@ -1,5 +1,6 @@
 // Demo flatmates: profiles that fill up small decks, match back during a demo, and chat like real people.
 // Discover, swipes and messages call into this file; replies come from chat-llm.ts or chat-engine.ts.
+import { normalizeCity } from '../lib/cities.js';
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
 import { emitMessage, emitRead, emitTyping } from '../sockets/index.js';
@@ -588,8 +589,9 @@ export async function createMilestoneMatch(
     include: { profile: true, lifestyle: true },
   });
   if (!me?.profile?.city) return null;
+  const city = normalizeCity(me.profile.city);
   const gender = me.gender === 'female' ? 'female' : 'male';
-  await ensureDemoPool(me.profile.city, gender);
+  await ensureDemoPool(city, gender);
 
   // Step 1: people to skip.
   const [passed, matches, blocks] = await Promise.all([
@@ -614,7 +616,7 @@ export async function createMilestoneMatch(
     where: {
       phone: { startsWith: BOT_PHONE_PREFIX },
       gender,
-      profile: { city: me.profile.city },
+      profile: { city: { equals: city, mode: 'insensitive' } },
       id: { notIn: [...skip] },
     },
     include: { profile: true, lifestyle: true },

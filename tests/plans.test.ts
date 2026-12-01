@@ -92,3 +92,12 @@ describe('boosts', () => {
     expect(PLAN_GRANTS.VERIFIED.bonusSwipes).toBe(40);
   });
 });
+
+describe('agreement rules', () => {
+  it('same rules in any order do not count as a change', async () => {
+    const { sameRules } = await import('../src/controllers/agreement.js');
+    expect(sameRules(['a', 'b'], ['b', 'a'])).toBe(true);
+    expect(sameRules(['a'], ['a', 'b'])).toBe(false);
+    expect(sameRules(null, ['a'])).toBe(false);
+  });
+});
