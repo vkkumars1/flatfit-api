@@ -49,22 +49,23 @@ export function parseSender(from: string): { name: string; email: string } {
   return m ? { name: m[1] || 'FlatFit', email: m[2]! } : { name: 'FlatFit', email: from.trim() };
 }
 
-/** Hands one email to the provider that has a key. Returns the HTTP status. */
-async function deliver(to: string, subject: string, html: string): Promise<number> {
+/** Hands one email to the provider that has a key. Returns the HTTP status and, on failure, the reason. */
+async function deliver(to: string, subject: string, html: string): Promise<{ status: number; reason: string }> {
+  const done = async (res: Response) => ({ status: res.status, reason: res.ok ? '' : (await res.text()).slice(0, 200) });
   if (env.BREVO_API_KEY) {
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ sender: parseSender(env.EMAIL_FROM), to: [{ email: to }], subject, htmlContent: html }),
     });
-    return res.status;
+    return done(res);
   }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: env.EMAIL_FROM, to, subject, html }),
   });
-  return res.status;
+  return done(res);
 }
 
 /**
@@ -83,8 +84,9 @@ export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fr
     if (Date.now() - (lastSent.get(key) ?? 0) < QUIET_MS) return;
     lastSent.set(key, Date.now());
     const { subject, html } = emailFor(kind, to.name, fromName);
-    const status = await deliver(to.email, subject, html);
-    if (status >= 300) logger.warn({ status, kind }, 'email was not accepted');
+    const { status, reason } = await deliver(to.email, subject, html);
+    if (status >= 300) logger.warn({ status, reason, kind }, 'email was not accepted');
+    else logger.info({ kind }, 'email sent');
   } catch (err) {
     logger.warn({ err }, 'email could not be sent');
   }
