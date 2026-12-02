@@ -144,3 +144,56 @@ describe('match request emails and demo requests', () => {
     for (let n = 1; n <= 60; n++) expect(isDemoRequestSwipe(n) && isMilestoneSwipe(n, 'abc')).toBe(false);
   });
 });
+
+describe('test and live payment modes', () => {
+  it('uses live keys only for non-demo accounts, and only once live keys exist', async () => {
+    const { env } = await import('../src/config/env.js');
+    const pay = await import('../src/services/payments.js');
+    const before = { ...env };
+    try {
+      env.RAZORPAY_LIVE_KEY_ID = '';
+      env.RAZORPAY_LIVE_KEY_SECRET = '';
+      expect(pay.payModeFor('someone@gmail.com')).toBe('test');
+      env.RAZORPAY_LIVE_KEY_ID = 'rzp_live_x';
+      env.RAZORPAY_LIVE_KEY_SECRET = 'live_secret';
+      env.TEST_PAYMENT_USERS = 'Owner@Gmail.com';
+      expect(pay.payModeFor('someone@gmail.com')).toBe('live');
+      expect(pay.payModeFor('kabir@flatfit.app')).toBe('test');
+      expect(pay.payModeFor('owner@gmail.com')).toBe('test');
+      // A made-up flatfit.app address is not a demo account.
+      expect(pay.payModeFor('hacker@flatfit.app')).toBe('live');
+      expect(pay.payModeFor(null)).toBe('live');
+    } finally {
+      Object.assign(env, before);
+    }
+  });
+
+  it('checks each signature with the secret of its own mode only', async () => {
+    const { env } = await import('../src/config/env.js');
+    const pay = await import('../src/services/payments.js');
+    const before = { ...env };
+    try {
+      env.RAZORPAY_KEY_SECRET = 'test_secret';
+      env.RAZORPAY_LIVE_KEY_SECRET = 'live_secret';
+      env.RAZORPAY_WEBHOOK_SECRET = 'test_hook';
+      env.RAZORPAY_LIVE_WEBHOOK_SECRET = 'live_hook';
+      const sign = (secret: string, text: string) => createHmac('sha256', secret).update(text).digest('hex');
+      const testSig = sign('test_secret', 'order_1|pay_1');
+      const liveSig = sign('live_secret', 'order_1|pay_1');
+      expect(pay.verifyCheckoutSignature('order_1', 'pay_1', testSig, 'test')).toBe(true);
+      expect(pay.verifyCheckoutSignature('order_1', 'pay_1', liveSig, 'live')).toBe(true);
+      // A test signature can never confirm a live order, and the other way round.
+      expect(pay.verifyCheckoutSignature('order_1', 'pay_1', testSig, 'live')).toBe(false);
+      expect(pay.verifyCheckoutSignature('order_1', 'pay_1', liveSig, 'test')).toBe(false);
+      // Webhooks: the signature says which mode sent it.
+      expect(pay.webhookMode('{"a":1}', sign('test_hook', '{"a":1}'))).toBe('test');
+      expect(pay.webhookMode('{"a":1}', sign('live_hook', '{"a":1}'))).toBe('live');
+      expect(pay.webhookMode('{"a":1}', sign('wrong', '{"a":1}'))).toBe(null);
+      // A mode without a secret never passes.
+      env.RAZORPAY_LIVE_KEY_SECRET = '';
+      expect(pay.verifyCheckoutSignature('order_1', 'pay_1', sign('', 'order_1|pay_1'), 'live')).toBe(false);
+    } finally {
+      Object.assign(env, before);
+    }
+  });
+});

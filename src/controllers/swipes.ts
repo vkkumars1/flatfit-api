@@ -18,6 +18,7 @@ import { AppError, BadRequest } from '../lib/errors.js';
 import { computeScore } from '../services/matching.js';
 import { emitMatchEvent, emitLikeReceived, type LikeRequest } from '../sockets/index.js';
 import { notifyByEmail } from '../services/email.js';
+import { payModeFor } from '../services/payments.js';
 
 /** Builds the match request card for one person: who they are, as shown in the request pop-up. */
 function toLikeRequest(
@@ -118,6 +119,9 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     if (!target) throw new AppError('NOT_FOUND', 'That person is no longer here', 404);
 
     // Step 2: check and spend the right allowance. Swiping again on someone you already swiped is free.
+    // People who pay real money never spend a bought swipe or boost on a demo flatmate: with bought credits
+    // in hand, a demo card is free for them. Bought credits are only used up on real people.
+    const freeDemoCard = isBotPhone(target.phone) && payModeFor(mine?.email) === 'live';
     let spendsBonusSwipe = false;
     let spendsBonusBoost = false;
     if (!repeat && isBoost) {
@@ -132,7 +136,7 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
           },
         );
       }
-      if (boosts.freeLeft === 0) {
+      if (boosts.freeLeft === 0 && !freeDemoCard) {
         // The "> 0" condition makes this safe if two boosts arrive together.
         const spent = await prisma.user.updateMany({
           where: { id: u.id, bonusBoosts: { gt: 0 } },
@@ -149,7 +153,7 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
           resetsAt: quota.resetsAt,
         });
       if (quota.left !== null && quota.left <= 0) throw outOfSwipes();
-      if (quota.left !== null && quota.freeLeft === 0) {
+      if (quota.left !== null && quota.freeLeft === 0 && !freeDemoCard) {
         const spent = await prisma.user.updateMany({
           where: { id: u.id, bonusSwipes: { gt: 0 } },
           data: { bonusSwipes: { decrement: 1 } },
@@ -227,8 +231,9 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     }
 
     // Step 7: report what is left, worked out from the numbers we already have (no extra queries).
-    const usedSwipe = !repeat && !isBoost ? 1 : 0;
-    const usedBoost = !repeat && isBoost ? 1 : 0;
+    // A free demo card (see step 2) leaves the counters as they are once the free allowance is gone.
+    const usedSwipe = !repeat && !isBoost && !(freeDemoCard && quota.freeLeft === 0) ? 1 : 0;
+    const usedBoost = !repeat && isBoost && !(freeDemoCard && boosts.freeLeft === 0) ? 1 : 0;
     res.json({
       ...result,
       bonusMatch,

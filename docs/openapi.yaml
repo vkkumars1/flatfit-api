@@ -306,6 +306,12 @@ paths:
       summary: Unblock a user
       parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
       responses: { '204': { description: No Content } }
+  /payments/mode:
+    get:
+      summary: Whether this account pays in test mode (no real money) or live mode
+      responses:
+        '200': { description: '{ mode: "test" | "live" }' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /payments/order:
     post:
       summary: Create a Razorpay order (or a fake one when PAYMENTS_MODE=mock)

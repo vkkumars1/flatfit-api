@@ -8,32 +8,52 @@ import {
   PLAN_PRICES,
   isMockMode,
   getRazorpay,
-  verifyWebhookSignature,
+  webhookMode,
   verifyCheckoutSignature,
   grantPurchase,
+  payModeFor,
+  keysFor,
+  type PayMode,
 } from '../services/payments.js';
 import { swipeQuota, boostQuota, effectivePlan, PLAN_GRANTS } from '../lib/limits.js';
 import { randomUUID } from 'node:crypto';
 
+/** The payment mode for the logged-in user: "test" for demo accounts, "live" for everyone else once live keys exist. */
+async function modeOf(userId: string): Promise<PayMode> {
+  const me = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return payModeFor(me?.email);
+}
+
+/** GET /payments/mode: tells the app which mode this user pays in, so it can show or hide the test card hint. */
+export async function getPaymentMode(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json({ mode: await modeOf((req as any).user.id) });
+  } catch (e) {
+    next(e);
+  }
+}
+
 /**
  * POST /payments/order: creates a payment order for a paid plan.
- * In mock mode we make a fake order id. Otherwise we create a real Razorpay order.
+ * The server picks test or live mode from the buyer's account and saves it on the order.
+ * In test mode without keys (mock mode) we make a fake order id. Otherwise we create a real Razorpay order.
  */
 export async function createOrder(req: Request, res: Response, next: NextFunction) {
   try {
     const u = (req as any).user;
     const { plan } = req.body as { plan: keyof typeof PLAN_PRICES };
     const amount = PLAN_PRICES[plan];
-    if (isMockMode()) {
+    const mode = await modeOf(u.id);
+    if (mode === 'test' && isMockMode()) {
       const orderId = `mock_${randomUUID()}`;
-      await prisma.payment.create({ data: { userId: u.id, plan, amount, razorpayOrderId: orderId } });
-      res.json({ orderId, amount, keyId: 'mock', mock: true });
+      await prisma.payment.create({ data: { userId: u.id, plan, amount, razorpayOrderId: orderId, mode } });
+      res.json({ orderId, amount, keyId: 'mock', mock: true, mode });
       return;
     }
-    const r = await getRazorpay();
+    const r = await getRazorpay(mode);
     const order = await r.orders.create({ amount, currency: 'INR', notes: { userId: u.id, plan } });
-    await prisma.payment.create({ data: { userId: u.id, plan, amount, razorpayOrderId: order.id } });
-    res.json({ orderId: order.id, amount, keyId: env.RAZORPAY_KEY_ID });
+    await prisma.payment.create({ data: { userId: u.id, plan, amount, razorpayOrderId: order.id, mode } });
+    res.json({ orderId: order.id, amount, keyId: keysFor(mode).keyId, mode });
   } catch (e) {
     next(e);
   }
@@ -49,11 +69,15 @@ export async function webhook(req: Request, res: Response, next: NextFunction) {
     const sig = req.headers['x-razorpay-signature'] as string | undefined;
     if (!sig) throw BadRequest('Missing signature');
     const raw: Buffer = (req as any).rawBody ?? Buffer.alloc(0);
-    if (!verifyWebhookSignature(raw, sig)) throw BadRequest('Bad signature');
+    // The signature tells us which mode sent this: the test webhook secret or the live one.
+    const mode = webhookMode(raw, sig);
+    if (!mode) throw BadRequest('Bad signature');
     const body = JSON.parse(raw.toString('utf8'));
     if (body.event === 'payment.captured') {
       const payment = body.payload.payment.entity;
-      await grantPurchase(payment.order_id, payment.id);
+      // Only confirm an order that was created in the same mode. A test webhook can never pay a live order.
+      const row = await prisma.payment.findUnique({ where: { razorpayOrderId: payment.order_id } });
+      if (row && row.mode === mode) await grantPurchase(payment.order_id, payment.id);
     }
     res.json({ ok: true });
   } catch (e) {
@@ -74,10 +98,12 @@ export async function verifyPayment(req: Request, res: Response, next: NextFunct
       paymentId: string;
       signature: string;
     };
-    if (isMockMode()) throw Forbidden('Verify unavailable in mock mode');
-    if (!verifyCheckoutSignature(orderId, paymentId, signature)) throw Unauthorized('Bad signature');
     const row = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId } });
     if (!row || row.userId !== u.id) throw BadRequest('Order not found');
+    const mode: PayMode = row.mode === 'live' ? 'live' : 'test';
+    if (mode === 'test' && isMockMode()) throw Forbidden('Verify unavailable in mock mode');
+    // Check with the secret of the order's own mode.
+    if (!verifyCheckoutSignature(orderId, paymentId, signature, mode)) throw Unauthorized('Bad signature');
     await grantPurchase(orderId, paymentId);
     res.json(await purchaseSummary(u.id, row.plan));
   } catch (e) {
@@ -92,7 +118,8 @@ export async function mockConfirm(req: Request, res: Response, next: NextFunctio
     const u = (req as any).user;
     const { orderId } = req.body as { orderId: string };
     const row = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId } });
-    if (!row || row.userId !== u.id) throw BadRequest('Order not found');
+    // Mock confirm is only for test orders. A live order always needs a real Razorpay signature.
+    if (!row || row.userId !== u.id || row.mode !== 'test') throw BadRequest('Order not found');
     await grantPurchase(orderId, `mockp_${Date.now()}`);
     res.json(await purchaseSummary(u.id, row.plan));
   } catch (e) {

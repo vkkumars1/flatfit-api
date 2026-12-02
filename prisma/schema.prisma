@@ -257,6 +257,8 @@ model Payment {
   status            PaymentStatus @default(CREATED)
   razorpayOrderId   String        @unique
   razorpayPaymentId String?
+  // "test" (Razorpay test keys, no real money) or "live" (real money). Set when the order is created.
+  mode              String        @default("test")
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 

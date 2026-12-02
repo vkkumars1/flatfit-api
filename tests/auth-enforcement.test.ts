@@ -13,6 +13,7 @@ describe('auth enforcement', () => {
     '/me',
     '/discover',
     '/swipes/requests',
+    '/payments/mode',
     '/matches',
     '/matches/abc/messages',
     '/matches/abc/compatibility',

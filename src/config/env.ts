@@ -66,6 +66,14 @@ const EnvSchema = z.object({
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
+  // Live Razorpay keys (real money). The three keys above stay as the test keys.
+  // Real payments switch on only when the live key id and secret are both set.
+  RAZORPAY_LIVE_KEY_ID: z.string().optional().default(''),
+  RAZORPAY_LIVE_KEY_SECRET: z.string().optional().default(''),
+  RAZORPAY_LIVE_WEBHOOK_SECRET: z.string().optional().default(''),
+  // Accounts that always pay with the test keys, even when live keys are set (comma list of emails).
+  // The eight demo accounts from the README are always on this list.
+  TEST_PAYMENT_USERS: z.string().optional().default(''),
 
   // Firebase keys are optional. Without them, phone login through Firebase is turned off.
   FIREBASE_PROJECT_ID: z.string().optional().default(''),

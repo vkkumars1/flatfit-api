@@ -1,5 +1,11 @@
-// Razorpay helpers: plan prices, mock mode check, the client, webhook signature checks,
+// Razorpay helpers: plan prices, test and live modes, the client, signature checks,
 // and the one place where a paid order turns into swipes or an Unlimited plan.
+//
+// Two modes run side by side:
+//   test: Razorpay test keys. No real money moves. Used by demo accounts, and by everyone until live keys exist.
+//   live: Razorpay live keys. Real money. Used by everyone else once the live keys are set.
+// The server picks the mode from the buyer's email and saves it on the order. Every later check uses the
+// keys of the order's own mode, so a test payment can never confirm a live order.
 
 import { env } from '../config/env.js';
 import crypto from 'node:crypto';
@@ -18,26 +24,67 @@ export const PLAN_PRICES = {
   BOOSTS_8: 14900,
 } as const;
 
-/** True when Razorpay keys are missing, so payments run in mock mode. */
+export type PayMode = 'test' | 'live';
+
+// The demo accounts listed in the README. They always pay with test keys.
+const DEMO_ACCOUNTS = ['aarav', 'rahul', 'kabir', 'vikram', 'priya', 'sneha', 'meera', 'isha'].map(
+  (name) => `${name}@flatfit.app`,
+);
+
+/** True when Razorpay test keys are missing, so test payments run in mock mode. */
 export function isMockMode(): boolean {
   return !env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET;
 }
 
-// The Razorpay client, created on first use.
-let rzp: any = null;
+/** True when live keys are set, so real payments are switched on. */
+export function liveReady(): boolean {
+  return !!env.RAZORPAY_LIVE_KEY_ID && !!env.RAZORPAY_LIVE_KEY_SECRET;
+}
+
+/** True for accounts that always use test keys: the demo accounts and the TEST_PAYMENT_USERS list. */
+export function isTestPayer(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const extra = env.TEST_PAYMENT_USERS.split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return [...DEMO_ACCOUNTS, ...extra].includes(email.toLowerCase());
+}
 
 /**
- * Returns the Razorpay client, or null in mock mode.
+ * Picks the payment mode for a buyer. Live only when live keys exist and the buyer is not a test account.
+ * The choice is made here on the server, so nobody can ask for test mode from the app.
+ */
+export function payModeFor(email: string | null | undefined): PayMode {
+  return liveReady() && !isTestPayer(email) ? 'live' : 'test';
+}
+
+/** The key id, secret and webhook secret of one mode. */
+export function keysFor(mode: PayMode) {
+  return mode === 'live'
+    ? {
+        keyId: env.RAZORPAY_LIVE_KEY_ID,
+        secret: env.RAZORPAY_LIVE_KEY_SECRET,
+        webhookSecret: env.RAZORPAY_LIVE_WEBHOOK_SECRET,
+      }
+    : { keyId: env.RAZORPAY_KEY_ID, secret: env.RAZORPAY_KEY_SECRET, webhookSecret: env.RAZORPAY_WEBHOOK_SECRET };
+}
+
+// One Razorpay client per mode, created on first use.
+const clients: Partial<Record<PayMode, any>> = {};
+
+/**
+ * Returns the Razorpay client for a mode, or null when that mode has no keys.
  * The package is loaded only when needed, so mock mode never touches it.
  */
-export async function getRazorpay() {
-  if (isMockMode()) return null;
-  if (!rzp) {
+export async function getRazorpay(mode: PayMode = 'test') {
+  const { keyId, secret } = keysFor(mode);
+  if (!keyId || !secret) return null;
+  if (!clients[mode]) {
     const mod = await import('razorpay');
     const Razorpay = (mod as any).default ?? mod;
-    rzp = new Razorpay({ key_id: env.RAZORPAY_KEY_ID!, key_secret: env.RAZORPAY_KEY_SECRET! });
+    clients[mode] = new Razorpay({ key_id: keyId, key_secret: secret });
   }
-  return rzp;
+  return clients[mode];
 }
 
 /** Compares two hex strings in constant time. Different lengths simply mean "no match" (no exception). */
@@ -47,22 +94,36 @@ export function safeEqualHex(expected: string, given: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Checks the Razorpay webhook signature (HMAC SHA256 of the raw body). */
-export function verifyWebhookSignature(rawBody: Buffer | string, signature: string): boolean {
-  if (!env.RAZORPAY_WEBHOOK_SECRET) return false;
-  const expected = crypto
-    .createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET)
-    .update(rawBody as any)
-    .digest('hex');
-  return safeEqualHex(expected, signature);
+/**
+ * Checks the Razorpay webhook signature (HMAC SHA256 of the raw body) against the test and the live
+ * webhook secret. Returns the mode whose secret signed it, or null when neither did.
+ */
+export function webhookMode(rawBody: Buffer | string, signature: string): PayMode | null {
+  for (const mode of ['live', 'test'] as const) {
+    const { webhookSecret } = keysFor(mode);
+    if (!webhookSecret) continue;
+    const expected = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(rawBody as any)
+      .digest('hex');
+    if (safeEqualHex(expected, signature)) return mode;
+  }
+  return null;
 }
 
-/** Checks the signature Razorpay gives the browser after checkout (HMAC SHA256 of "orderId|paymentId"). */
-export function verifyCheckoutSignature(orderId: string, paymentId: string, signature: string): boolean {
-  const expected = crypto
-    .createHmac('sha256', env.RAZORPAY_KEY_SECRET ?? '')
-    .update(`${orderId}|${paymentId}`)
-    .digest('hex');
+/**
+ * Checks the signature Razorpay gives the browser after checkout (HMAC SHA256 of "orderId|paymentId"),
+ * using the secret of the order's own mode. A mode without a secret never passes.
+ */
+export function verifyCheckoutSignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  mode: PayMode = 'test',
+): boolean {
+  const { secret } = keysFor(mode);
+  if (!secret) return false;
+  const expected = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
   return safeEqualHex(expected, signature);
 }
 

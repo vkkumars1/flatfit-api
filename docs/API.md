@@ -67,6 +67,7 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | GET | `/blocks` | bearer |
 | POST | `/blocks` | bearer |
 | DELETE | `/blocks/:userId` | bearer |
+| GET | `/payments/mode` | bearer |
 | POST | `/payments/order` | bearer |
 | POST | `/payments/webhook` | signature |
 | POST | `/payments/mock-confirm` | bearer + DEMO_MODE |
