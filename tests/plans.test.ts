@@ -132,6 +132,12 @@ describe('match request emails and demo requests', () => {
     expect(emailFor('like', 'A', '<i>x').html).not.toContain('<i>x');
   });
 
+  it('reads the sender name and address from EMAIL_FROM', async () => {
+    const { parseSender } = await import('../src/services/email.js');
+    expect(parseSender('FlatFit <hello@site.com>')).toEqual({ name: 'FlatFit', email: 'hello@site.com' });
+    expect(parseSender('me@gmail.com')).toEqual({ name: 'FlatFit', email: 'me@gmail.com' });
+  });
+
   it('sends a demo request on swipe 2, 7, 17, never on a demo match swipe', async () => {
     const { isDemoRequestSwipe, isMilestoneSwipe } = await import('../src/services/bot.js');
     expect([1, 2, 3, 7, 10, 17, 20].map(isDemoRequestSwipe)).toEqual([false, true, false, true, false, true, false]);

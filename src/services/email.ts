@@ -1,5 +1,5 @@
 // Email notifications: "someone wants to match with you" and "it's a match".
-// Emails go out through Resend's HTTP API. With no RESEND_API_KEY set, nothing is sent.
+// Emails go out through Brevo's or Resend's HTTP API, whichever key is set. With no key, nothing is sent.
 
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
@@ -43,13 +43,37 @@ export function emailFor(kind: 'like' | 'match', toName: string, fromName: strin
   return { subject, html };
 }
 
+/** Splits "FlatFit <hello@site.com>" into a name and an address. A bare address gets the name FlatFit. */
+export function parseSender(from: string): { name: string; email: string } {
+  const m = from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  return m ? { name: m[1] || 'FlatFit', email: m[2]! } : { name: 'FlatFit', email: from.trim() };
+}
+
+/** Hands one email to the provider that has a key. Returns the HTTP status. */
+async function deliver(to: string, subject: string, html: string): Promise<number> {
+  if (env.BREVO_API_KEY) {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sender: parseSender(env.EMAIL_FROM), to: [{ email: to }], subject, htmlContent: html }),
+    });
+    return res.status;
+  }
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.EMAIL_FROM, to, subject, html }),
+  });
+  return res.status;
+}
+
 /**
  * Emails a real person about a like or a match. It never throws: a failed email must not break a swipe.
  * Skipped for demo flatmates, test addresses and when no email key is set.
  */
 export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fromName: string): Promise<void> {
   try {
-    if (!env.RESEND_API_KEY) return;
+    if (!env.BREVO_API_KEY && !env.RESEND_API_KEY) return;
     const to = await prisma.user.findUnique({
       where: { id: toUserId },
       select: { email: true, name: true, phone: true },
@@ -59,12 +83,8 @@ export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fr
     if (Date.now() - (lastSent.get(key) ?? 0) < QUIET_MS) return;
     lastSent.set(key, Date.now());
     const { subject, html } = emailFor(kind, to.name, fromName);
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: to.email, subject, html }),
-    });
-    if (!res.ok) logger.warn({ status: res.status, kind }, 'email was not accepted');
+    const status = await deliver(to.email, subject, html);
+    if (status >= 300) logger.warn({ status, kind }, 'email was not accepted');
   } catch (err) {
     logger.warn({ err }, 'email could not be sent');
   }
