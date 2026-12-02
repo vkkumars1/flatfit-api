@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma.js';
 import { invalidateDiscover } from '../lib/cache.js';
 import {
   isMilestoneSwipe,
+  isDemoRequestSwipe,
+  sendDemoRequest,
   milestoneLikeBack,
   createMilestoneMatch,
   sendOpener,
@@ -14,7 +16,31 @@ import {
 import { swipeQuota, boostQuota, FREE_DAILY_SWIPES, FREE_DAILY_BOOSTS } from '../lib/limits.js';
 import { AppError, BadRequest } from '../lib/errors.js';
 import { computeScore } from '../services/matching.js';
-import { emitMatchEvent, emitLikeReceived } from '../sockets/index.js';
+import { emitMatchEvent, emitLikeReceived, type LikeRequest } from '../sockets/index.js';
+import { notifyByEmail } from '../services/email.js';
+
+/** Builds the match request card for one person: who they are, as shown in the request pop-up. */
+function toLikeRequest(
+  from: {
+    id: string;
+    name: string;
+    gender: string | null;
+    dob: Date | null;
+    profile: { city: string | null; occupation: string | null; photos: string[] } | null;
+  },
+  boosted: boolean,
+): LikeRequest {
+  return {
+    fromUserId: from.id,
+    name: from.name.split(' ')[0] ?? from.name,
+    gender: from.gender,
+    city: from.profile?.city ?? null,
+    occupation: from.profile?.occupation ?? null,
+    avatar: from.profile?.photos?.[0] ?? null,
+    age: from.dob ? Math.floor((Date.now() - from.dob.getTime()) / (365.25 * 86400000)) : null,
+    boosted,
+  };
+}
 
 /** How often a boosted demo flatmate likes you back. Boosting gives a much better chance of a match. */
 const BOOST_LIKE_BACK_CHANCE = 0.7;
@@ -87,7 +113,7 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
       // Swipes I really made (gifted demo-match likes are dated 1970 and are left out).
       prisma.swipe.count({ where: { fromUser: u.id, createdAt: { gt: new Date(0) } } }),
       prisma.user.findUnique({ where: { id: toUserId }, select: { phone: true } }),
-      prisma.user.findUnique({ where: { id: u.id }, select: { email: true } }),
+      prisma.user.findUnique({ where: { id: u.id }, select: { email: true, name: true } }),
     ]);
     if (!target) throw new AppError('NOT_FOUND', 'That person is no longer here', 404);
 
@@ -157,6 +183,8 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
     if (matchId) {
       emitMatchEvent(u.id, toUserId, matchId);
       if (demoLikedBack) sendOpener(matchId, toUserId, u.id);
+      // A real person I matched by liking them back: tell them by email too.
+      else if (!targetIsDemo) void notifyByEmail(toUserId, 'match', mine?.name ?? 'Someone');
     } else if (action !== 'PASS' && !targetIsDemo) {
       // A real person I liked who has not swiped on me yet: ask them live, if they are online.
       invalidateDiscover(toUserId);
@@ -167,16 +195,9 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
       if (!theyAnswered) {
         const me = await prisma.user.findUnique({ where: { id: u.id }, include: { profile: true } });
         if (me) {
-          emitLikeReceived(toUserId, {
-            fromUserId: me.id,
-            name: me.name.split(' ')[0] ?? me.name,
-            gender: me.gender,
-            city: me.profile?.city ?? null,
-            occupation: me.profile?.occupation ?? null,
-            avatar: me.profile?.photos?.[0] ?? null,
-            age: me.dob ? Math.floor((Date.now() - me.dob.getTime()) / (365.25 * 86400000)) : null,
-            boosted: isBoost,
-          });
+          // Live pop-up if they are online, and an email so they know even when they are not.
+          emitLikeReceived(toUserId, toLikeRequest(me, isBoost));
+          void notifyByEmail(toUserId, 'like', me.name);
         }
       }
     }
@@ -189,6 +210,19 @@ export async function postSwipe(req: Request, res: Response, next: NextFunction)
         bonusMatch = { matchId: made.matchId, userId: made.botId };
         emitMatchEvent(u.id, made.botId, made.matchId);
         sendOpener(made.matchId, made.botId, u.id);
+      }
+    }
+
+    // A demo flatmate sends a match request on the 2nd swipe, then now and then, so the request pop-up
+    // can be shown even when no second real person is online.
+    if (!repeat && demoOn(mine?.email) && isDemoRequestSwipe(totalSwipes)) {
+      const botId = await sendDemoRequest(u.id);
+      const bot = botId
+        ? await prisma.user.findUnique({ where: { id: botId }, include: { profile: true } })
+        : null;
+      if (bot) {
+        invalidateDiscover(u.id);
+        emitLikeReceived(u.id, toLikeRequest(bot, false));
       }
     }
 
@@ -229,8 +263,52 @@ export async function respondToLike(req: Request, res: Response, next: NextFunct
     });
     invalidateDiscover(u.id);
     const matchId = accept ? await matchIfMutual(u.id, fromUserId) : null;
-    if (matchId) emitMatchEvent(u.id, fromUserId, matchId);
+    if (matchId) {
+      emitMatchEvent(u.id, fromUserId, matchId);
+      const from = await prisma.user.findUnique({ where: { id: fromUserId }, select: { phone: true } });
+      // A demo flatmate says hi first; a real person gets an email that I accepted.
+      if (isBotPhone(from?.phone)) sendOpener(matchId, fromUserId, u.id);
+      else {
+        const me = await prisma.user.findUnique({ where: { id: u.id }, select: { name: true } });
+        void notifyByEmail(fromUserId, 'match', me?.name ?? 'Someone');
+      }
+    }
     res.json({ matched: !!matchId, matchId });
+  } catch (e) {
+    next(e);
+  }
+}
+
+/**
+ * GET /swipes/requests: match requests waiting for my answer. These are people who liked or boosted me
+ * and whom I have not swiped yet, newest first. The app shows them as a stack when it opens.
+ */
+export async function getLikeRequests(req: Request, res: Response, next: NextFunction) {
+  try {
+    const u = (req as any).user;
+    const [answered, blocks] = await Promise.all([
+      prisma.swipe.findMany({ where: { fromUser: u.id }, select: { toUser: true } }),
+      prisma.block.findMany({
+        where: { OR: [{ blockerId: u.id }, { blockedId: u.id }] },
+        select: { blockerId: true, blockedId: true },
+      }),
+    ]);
+    const skip = [...answered.map((s) => s.toUser), ...blocks.flatMap((b) => [b.blockerId, b.blockedId])];
+    const likes = await prisma.swipe.findMany({
+      where: { toUser: u.id, action: { in: ['LIKE', 'SUPER'] }, fromUser: { notIn: skip } },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    const people = await prisma.user.findMany({
+      where: { id: { in: likes.map((l) => l.fromUser) } },
+      include: { profile: true },
+    });
+    const byId = new Map(people.map((p) => [p.id, p]));
+    const items = likes.flatMap((l) => {
+      const from = byId.get(l.fromUser);
+      return from ? [toLikeRequest(from, l.action === 'SUPER')] : [];
+    });
+    res.json({ items });
   } catch (e) {
     next(e);
   }

@@ -579,6 +579,49 @@ export function isMilestoneSwipe(totalSwipes: number, userId = ''): boolean {
 }
 
 /**
+ * True on the swipes where a demo flatmate sends a match request: the 2nd swipe, then the 7th, 17th and so on.
+ * These never land on a demo match swipe (3rd or 4th, then every 10th).
+ */
+export function isDemoRequestSwipe(totalSwipes: number): boolean {
+  return totalSwipes === 2 || (totalSwipes > 2 && totalSwipes % MATCH_EVERY_N_SWIPES === 7);
+}
+
+/**
+ * A demo flatmate from the user's city and gender likes them, so it shows up as a match request.
+ * Picks someone the user has not swiped yet and who has not already liked them. Returns the flatmate's id, or null.
+ */
+export async function sendDemoRequest(userId: string): Promise<string | null> {
+  const me = await prisma.user.findUnique({ where: { id: userId }, include: { profile: true } });
+  if (!me?.profile?.city) return null;
+  const [mine, theirs, blocks] = await Promise.all([
+    prisma.swipe.findMany({ where: { fromUser: userId }, select: { toUser: true } }),
+    prisma.swipe.findMany({ where: { toUser: userId }, select: { fromUser: true } }),
+    prisma.block.findMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+      select: { blockerId: true, blockedId: true },
+    }),
+  ]);
+  const skip = [
+    ...mine.map((s) => s.toUser),
+    ...theirs.map((s) => s.fromUser),
+    ...blocks.flatMap((b) => [b.blockerId, b.blockedId]),
+  ];
+  const pool = await prisma.user.findMany({
+    where: {
+      phone: { startsWith: BOT_PHONE_PREFIX },
+      gender: me.gender === 'female' ? 'female' : 'male',
+      profile: { city: { equals: normalizeCity(me.profile.city), mode: 'insensitive' } },
+      id: { notIn: skip },
+    },
+    select: { id: true },
+  });
+  if (!pool.length) return null;
+  const bot = pool[Math.floor(Math.random() * pool.length)]!;
+  await prisma.swipe.create({ data: { fromUser: bot.id, toUser: userId, action: 'LIKE' } });
+  return bot.id;
+}
+
+/**
  * On a milestone swipe that is a like on a demo flatmate, that flatmate likes back.
  * The caller's normal mutual-like check then creates the match with the person on screen.
  */

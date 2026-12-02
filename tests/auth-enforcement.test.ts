@@ -12,6 +12,7 @@ describe('auth enforcement', () => {
   const protectedGets = [
     '/me',
     '/discover',
+    '/swipes/requests',
     '/matches',
     '/matches/abc/messages',
     '/matches/abc/compatibility',

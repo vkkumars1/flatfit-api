@@ -58,6 +58,9 @@ const EnvSchema = z.object({
   // Who sees demo flatmates: "all" (default, good for showing the project), or a comma list of emails.
   // With a list, everyone else is in real mode: only real people in the deck and no planned matches.
   DEMO_USERS: z.string().optional().default('all'),
+  // Email notifications (Resend). With no key, emails are simply not sent.
+  RESEND_API_KEY: z.string().optional().default(''),
+  EMAIL_FROM: z.string().optional().default('FlatFit <onboarding@resend.dev>'),
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),

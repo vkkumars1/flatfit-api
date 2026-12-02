@@ -189,6 +189,12 @@ paths:
                 toUserId: { type: string }
                 action: { type: string, enum: [LIKE, PASS, SUPER] }
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /swipes/requests:
+    get:
+      summary: Match requests waiting for your answer (people who liked or boosted you), newest first
+      responses:
+        '200': { description: '{ items: [{ fromUserId, name, age, city, occupation, avatar, boosted }] }' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /swipes/respond:
     post:
       summary: Accept or decline a live match request from someone who liked or boosted you (no swipe is used)

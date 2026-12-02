@@ -119,3 +119,22 @@ describe('demo mode switch (DEMO_USERS)', () => {
     }
   });
 });
+
+describe('match request emails and demo requests', () => {
+  it('builds a like email and a match email with the first names only', async () => {
+    const { emailFor } = await import('../src/services/email.js');
+    const like = emailFor('like', 'Aman Verma', 'Rahul <b>Singh');
+    expect(like.subject).toBe('Rahul wants to match with you on FlatFit');
+    expect(like.html).toContain('Hi Aman,');
+    expect(like.html).toContain('/discover');
+    expect(emailFor('match', 'Aman', 'Rahul').html).toContain('/matches');
+    // Names are escaped before they go into the HTML.
+    expect(emailFor('like', 'A', '<i>x').html).not.toContain('<i>x');
+  });
+
+  it('sends a demo request on swipe 2, 7, 17, never on a demo match swipe', async () => {
+    const { isDemoRequestSwipe, isMilestoneSwipe } = await import('../src/services/bot.js');
+    expect([1, 2, 3, 7, 10, 17, 20].map(isDemoRequestSwipe)).toEqual([false, true, false, true, false, true, false]);
+    for (let n = 1; n <= 60; n++) expect(isDemoRequestSwipe(n) && isMilestoneSwipe(n, 'abc')).toBe(false);
+  });
+});

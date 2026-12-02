@@ -10,11 +10,12 @@ import { isBotPhone } from '../services/bot.js';
 import { normGender } from '../lib/gender.js';
 import type { Filters } from '../validators/me.js';
 
-// One card in the discover deck. "real" is only used for sorting and is removed before sending.
+// One card in the discover deck. "real" and "joined" are only used for sorting and are removed before sending.
 type Card = Record<string, unknown> & {
   userId: string;
   score: number;
   real: boolean;
+  joined: number;
   likedYou: boolean;
   boostedYou: boolean;
 };
@@ -111,18 +112,15 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           likedYou: likedMe.has(c.id),
           boostedYou: likedMe.get(c.id) === 'SUPER',
           real: !isBotPhone(c.phone),
+          joined: c.createdAt.getTime(),
         });
       }
-      // Step 4: mix real people and demo flatmates, taking turns with a real person first. Each group is sorted best fit first.
-      // This way a friend who just signed up is on top, and a demo flatmate is never more than one swipe away within the 10 free swipes.
+      // Step 4: real people always come first, the newest sign-up on top, so a friend who just joined is the
+      // first card. Demo flatmates follow, best fit first, and fill the deck when there are few real people.
       const byFit = (x: Card, y: Card) => y.score - x.score || x.userId.localeCompare(y.userId);
-      const real = items.filter((c) => c.real).sort(byFit),
+      const real = items.filter((c) => c.real).sort((x, y) => y.joined - x.joined),
         demo = items.filter((c) => !c.real).sort(byFit);
-      const mixed: Card[] = [];
-      for (let i = 0; i < Math.max(real.length, demo.length); i++) {
-        if (real[i]) mixed.push(real[i]);
-        if (demo[i]) mixed.push(demo[i]);
-      }
+      const mixed: Card[] = [...real, ...demo];
       // People who boosted me come first, then people who liked me, then everyone else. This is what makes a
       // boost (or a like) get noticed.
       const rank = (c: Card) => (c.boostedYou ? 0 : c.likedYou ? 1 : 2);
@@ -141,7 +139,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const pageSize = 20;
     const all = cached.items;
     const startIdx = cursor ? all.findIndex((x) => x.userId === cursor) + 1 : 0;
-    const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, ...card }) => card);
+    const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, joined: _joined, ...card }) => card);
     const nextCursor = startIdx + pageSize < all.length ? (page[page.length - 1]?.userId as string) : null;
     const [quota, boosts] = await Promise.all([swipeQuota(u.id), boostQuota(u.id)]);
     res.json({

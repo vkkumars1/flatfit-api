@@ -1,0 +1,71 @@
+// Email notifications: "someone wants to match with you" and "it's a match".
+// Emails go out through Resend's HTTP API. With no RESEND_API_KEY set, nothing is sent.
+
+import { env } from '../config/env.js';
+import { prisma } from '../lib/prisma.js';
+import { logger } from '../lib/logger.js';
+import { isBotPhone } from './bot.js';
+
+// At most one email of each kind per person every 10 minutes, so a busy day does not flood an inbox.
+// ponytail: kept in memory, so it resets on restart; move to the database if the app runs on many servers.
+const lastSent = new Map<string, number>();
+const QUIET_MS = 10 * 60 * 1000;
+
+/** The site link used in emails: the first allowed frontend origin. */
+const appUrl = () => env.FRONTEND_ORIGIN[0] ?? 'http://localhost:3000';
+
+/** Makes a name safe to put inside the email HTML. */
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The subject and HTML for each kind of email. Kept in one place so the two emails look the same. */
+export function emailFor(kind: 'like' | 'match', toName: string, fromName: string) {
+  const to = esc(toName.split(' ')[0] ?? toName);
+  const from = esc(fromName.split(' ')[0] ?? fromName);
+  const [subject, line, button, path] =
+    kind === 'like'
+      ? [
+          `${from} wants to match with you on FlatFit`,
+          `<b>${from}</b> liked your profile and wants to be your flatmate. Open FlatFit to accept or decline.`,
+          'See the request',
+          '/discover',
+        ]
+      : [
+          `It's a match! You and ${from} can chat now`,
+          `You and <b>${from}</b> both said yes. Say hi and plan your flat together.`,
+          'Open the chat',
+          '/matches',
+        ];
+  const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;background:#f4efe6;border:2px solid #111">
+  <h2 style="margin:0 0 12px">flat<span style="color:#ff4d2e">fit</span></h2>
+  <p>Hi ${to},</p><p>${line}</p>
+  <p><a href="${appUrl()}${path}" style="display:inline-block;padding:12px 20px;background:#ff4d2e;color:#fff;text-decoration:none;font-weight:bold;border:2px solid #111">${button}</a></p>
+  <p style="color:#666;font-size:12px">You get this email because you have a FlatFit account.</p></div>`;
+  return { subject, html };
+}
+
+/**
+ * Emails a real person about a like or a match. It never throws: a failed email must not break a swipe.
+ * Skipped for demo flatmates, test addresses and when no email key is set.
+ */
+export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fromName: string): Promise<void> {
+  try {
+    if (!env.RESEND_API_KEY) return;
+    const to = await prisma.user.findUnique({
+      where: { id: toUserId },
+      select: { email: true, name: true, phone: true },
+    });
+    if (!to?.email || isBotPhone(to.phone) || to.email.endsWith('@example.com')) return;
+    const key = `${kind}:${toUserId}`;
+    if (Date.now() - (lastSent.get(key) ?? 0) < QUIET_MS) return;
+    lastSent.set(key, Date.now());
+    const { subject, html } = emailFor(kind, to.name, fromName);
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: to.email, subject, html }),
+    });
+    if (!res.ok) logger.warn({ status: res.status, kind }, 'email was not accepted');
+  } catch (err) {
+    logger.warn({ err }, 'email could not be sent');
+  }
+}

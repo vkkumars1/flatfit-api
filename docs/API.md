@@ -49,6 +49,7 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | POST | `/me/photos/upload-url` | bearer |
 | GET | `/discover?cursor=&city=&min=&max=` | bearer |
 | POST | `/swipes` | bearer |
+| GET | `/swipes/requests` | bearer |
 | POST | `/swipes/respond` | bearer |
 | GET | `/matches?cursor=` | bearer |
 | GET | `/matches/:id/compatibility` | bearer |
