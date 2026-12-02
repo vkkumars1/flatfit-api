@@ -27,9 +27,12 @@ export const PLAN_PRICES = {
 export type PayMode = 'test' | 'live';
 
 // The demo accounts listed in the README. They always pay with test keys.
-const DEMO_ACCOUNTS = ['aarav', 'rahul', 'kabir', 'vikram', 'priya', 'sneha', 'meera', 'isha'].map(
+export const DEMO_ACCOUNTS = ['aarav', 'rahul', 'kabir', 'vikram', 'priya', 'sneha', 'meera', 'isha'].map(
   (name) => `${name}@flatfit.app`,
 );
+
+/** True for the showcase logins above. Their cards are labelled Demo and sorted after real people. */
+export const isDemoAccount = (email: string | null | undefined) => !!email && DEMO_ACCOUNTS.includes(email.toLowerCase());
 
 /** True when Razorpay test keys are missing, so test payments run in mock mode. */
 export function isMockMode(): boolean {

@@ -2,7 +2,10 @@
 // Supports phone OTP, Firebase (phone or Google), and email with password. All of them end by issuing our own JWTs.
 
 import type { Request, Response, NextFunction } from 'express';
-import { issueTokens, rotateRefresh, logoutByToken } from '../services/auth.js';
+import { issueTokens, rotateRefresh, logoutByToken, endAllSessions } from '../services/auth.js';
+import { signLink, linkSubject, verifyLink } from '../lib/jwt.js';
+import { sendAccountEmail } from '../services/email.js';
+import { isBotPhone } from '../services/bot.js';
 import { verifyAccess } from '../lib/jwt.js';
 import { revokeSession } from '../lib/sessions.js';
 import { disconnectSession } from '../sockets/index.js';
@@ -105,6 +108,7 @@ export async function postEmailSignup(req: Request, res: Response, next: NextFun
         dob: new Date('2000-01-01'),
       },
     });
+    void sendVerifyEmail(user);
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
     res.json({
@@ -183,8 +187,14 @@ export async function postGoogleSignin(req: Request, res: Response, next: NextFu
     const isNewUser = !user;
     if (!user) {
       user = await prisma.user.create({
-        data: { phone: googlePhone, email, name, gender: 'unspecified', dob: new Date('2000-01-01') },
+        data: { phone: googlePhone, email, name, gender: 'unspecified', dob: new Date('2000-01-01'), emailVerified: true },
       });
+    } else if (!user.emailVerified) {
+      // Account takeover guard: someone could have signed up with this address before its real owner.
+      // Google just proved this person owns the email, so we remove the unproven password and log out
+      // every other session. Only the real owner keeps access.
+      await endAllSessions(user.id);
+      user = await prisma.user.update({ where: { id: user.id }, data: { password: null, emailVerified: true } });
     }
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
@@ -195,6 +205,79 @@ export async function postGoogleSignin(req: Request, res: Response, next: NextFu
       firstName: (payload.given_name || user.name.split(' ')[0] || 'friend').trim(),
       isNewUser,
     });
+  } catch (e) {
+    next(e);
+  }
+}
+
+/** Emails a "confirm your email" link to a new email sign up. Never throws. */
+export async function sendVerifyEmail(user: { id: string; email: string | null; name: string }) {
+  if (!user.email) return false;
+  return sendAccountEmail(user.email, 'verify', user.name, signLink(user.id, 'verify', user.email, '3d'));
+}
+
+/**
+ * POST /auth/password/forgot: emails a reset link if the account exists.
+ * It always answers 204, so nobody can use it to find out which emails have accounts.
+ */
+export async function postForgotPassword(req: Request, res: Response, next: NextFunction) {
+  try {
+    const email = (req.body as { email: string }).email.toLowerCase().trim();
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user && !isBotPhone(user.phone)) {
+      void sendAccountEmail(email, 'reset', user.name, signLink(user.id, 'reset', user.password ?? 'none', '30m'));
+    }
+    res.status(204).send();
+  } catch (e) {
+    next(e);
+  }
+}
+
+/** Loads the user a link token points to, or throws one plain error for every kind of bad link. */
+async function userFromLink(token: string) {
+  const id = linkSubject(token);
+  const user = id ? await prisma.user.findUnique({ where: { id } }) : null;
+  if (!user) throw BadRequest('This link is invalid or has expired. Ask for a new one.');
+  return user;
+}
+
+/**
+ * POST /auth/password/reset: sets a new password from the emailed link.
+ * The link is tied to the old password, so it works once. Every session is logged out after,
+ * and the email counts as confirmed, because only its owner could open the link.
+ */
+export async function postResetPassword(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { token, password } = req.body as { token: string; password: string };
+    const user = await userFromLink(token);
+    try {
+      verifyLink(token, 'reset', user.password ?? 'none');
+    } catch {
+      throw BadRequest('This link is invalid or has expired. Ask for a new one.');
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: await bcrypt.hash(password, 12), emailVerified: true },
+    });
+    await endAllSessions(user.id);
+    res.status(204).send();
+  } catch (e) {
+    next(e);
+  }
+}
+
+/** POST /auth/email/verify: confirms an email from the emailed link. */
+export async function postVerifyEmail(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { token } = req.body as { token: string };
+    const user = await userFromLink(token);
+    try {
+      verifyLink(token, 'verify', user.email ?? '');
+    } catch {
+      throw BadRequest('This link is invalid or has expired. Ask for a new one.');
+    }
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } });
+    res.status(204).send();
   } catch (e) {
     next(e);
   }

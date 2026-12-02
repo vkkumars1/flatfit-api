@@ -13,6 +13,8 @@ import { effectivePlan } from '../lib/limits.js';
 import { normGender } from '../lib/gender.js';
 import { broadcastDiscoverRefresh } from '../sockets/index.js';
 import { logger } from '../lib/logger.js';
+import { endAllSessions } from '../services/auth.js';
+import { sendVerifyEmail } from './auth.js';
 
 /** GET /me: returns my user, profile, lifestyle, deal-breakers, verification status and plan. */
 export async function getMe(req: Request, res: Response, next: NextFunction) {
@@ -28,6 +30,7 @@ export async function getMe(req: Request, res: Response, next: NextFunction) {
         name: full.name,
         phone: full.phone,
         email: full.email,
+        emailVerified: full.emailVerified,
         role: full.role,
         plan: effectivePlan(full),
         planExpiresAt: full.planExpiresAt,
@@ -179,6 +182,36 @@ export async function putFilters(req: Request, res: Response, next: NextFunction
     await prisma.profile.update({ where: { userId: u.id }, data: { filters: req.body } });
     invalidateDiscover(u.id);
     res.json({ filters: req.body });
+  } catch (e) {
+    next(e);
+  }
+}
+
+/** POST /me/verify-email: sends the "confirm your email" link again. */
+export async function postResendVerify(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: (req as any).user.id } });
+    if (!user?.email) throw BadRequest('No email on this account');
+    if (user.emailVerified) return void res.json({ sent: false, verified: true });
+    const sent = await sendVerifyEmail(user);
+    res.json({ sent, verified: false });
+  } catch (e) {
+    next(e);
+  }
+}
+
+/**
+ * DELETE /me: deletes the account and everything that belongs to it (profile, swipes, matches, chats,
+ * payments: the database cascades), then logs out every device.
+ */
+export async function deleteMe(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = (req as any).user.id as string;
+    await endAllSessions(id);
+    // An admin who reviewed verifications is referenced without cascade; detach before deleting.
+    await prisma.verification.updateMany({ where: { reviewedBy: id }, data: { reviewedBy: null } });
+    await prisma.user.delete({ where: { id } });
+    res.status(204).send();
   } catch (e) {
     next(e);
   }

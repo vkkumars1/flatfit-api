@@ -41,6 +41,7 @@ describe('auth enforcement', () => {
     ['/payments/verify', { orderId: 'o', paymentId: 'p', signature: 's' }],
     ['/me/photos/upload-url', { fileType: 'image/png', fileSize: 10, purpose: 'profile' }],
     ['/swipes/respond', { fromUserId: 'x', accept: true }],
+    ['/me/verify-email', {}],
   ];
   for (const [path, body] of protectedPosts) {
     it(`401 on POST ${path} without token`, async () => {
@@ -55,6 +56,7 @@ describe('auth enforcement', () => {
   });
   // Every PUT or DELETE that changes data also needs a login.
   const protectedWrites: [string, string][] = [
+    ['delete', '/me'],
     ['put', '/me/profile'],
     ['put', '/me/lifestyle'],
     ['put', '/me/filters'],

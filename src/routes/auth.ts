@@ -3,7 +3,14 @@
 
 import { Router } from 'express';
 import { validate } from '../middleware/validate.js';
-import { emailSignupSchema, emailSigninSchema, googleSigninSchema } from '../validators/auth.js';
+import {
+  emailSignupSchema,
+  emailSigninSchema,
+  googleSigninSchema,
+  forgotSchema,
+  resetSchema,
+  verifyEmailSchema,
+} from '../validators/auth.js';
 import { signupLimiter, signinLimiter, googleLimiter } from '../middleware/rateLimiters.js';
 import {
   postRefresh,
@@ -11,6 +18,9 @@ import {
   postEmailSignup,
   postEmailSignin,
   postGoogleSignin,
+  postForgotPassword,
+  postResetPassword,
+  postVerifyEmail,
 } from '../controllers/auth.js';
 
 /**
@@ -22,3 +32,7 @@ authRouter.post('/email/signin', signinLimiter, validate(emailSigninSchema), pos
 authRouter.post('/google', googleLimiter, validate(googleSigninSchema), postGoogleSignin);
 authRouter.post('/refresh', postRefresh);
 authRouter.post('/logout', postLogout);
+// The emailed links. They carry a signed one-time token instead of a login, because the person may be logged out.
+authRouter.post('/password/forgot', signinLimiter, validate(forgotSchema), postForgotPassword);
+authRouter.post('/password/reset', signupLimiter, validate(resetSchema), postResetPassword);
+authRouter.post('/email/verify', signupLimiter, validate(verifyEmailSchema), postVerifyEmail);

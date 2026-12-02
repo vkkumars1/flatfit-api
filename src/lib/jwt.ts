@@ -41,3 +41,27 @@ export function verifyAccess(token: string): AccessPayload {
 export function verifyRefresh(token: string): RefreshPayload {
   return jwt.verify(token, env.JWT_REFRESH_SECRET) as RefreshPayload;
 }
+
+/**
+ * Link tokens for emails: "verify" (confirm this email) and "reset" (set a new password).
+ * The signing key mixes in a fingerprint (the email, or the current password hash), so a reset link
+ * stops working once the password changes, and a verify link only fits the address it was sent to.
+ */
+export type LinkPurpose = 'verify' | 'reset';
+const linkKey = (purpose: LinkPurpose, fingerprint: string) => `${env.JWT_ACCESS_SECRET}:${purpose}:${fingerprint}`;
+
+export function signLink(sub: string, purpose: LinkPurpose, fingerprint: string, expiresIn: string): string {
+  return jwt.sign({ sub, purpose }, linkKey(purpose, fingerprint), { expiresIn: expiresIn as any });
+}
+
+/** Reads the user id without trusting it, so the caller can load the fingerprint and then verify. */
+export function linkSubject(token: string): string | null {
+  const p = jwt.decode(token) as { sub?: string } | null;
+  return typeof p?.sub === 'string' ? p.sub : null;
+}
+
+/** Throws unless the token is valid for this purpose and fingerprint. */
+export function verifyLink(token: string, purpose: LinkPurpose, fingerprint: string): void {
+  const p = jwt.verify(token, linkKey(purpose, fingerprint)) as { purpose?: string };
+  if (p.purpose !== purpose) throw new Error('wrong purpose');
+}

@@ -134,9 +134,31 @@ paths:
       summary: Log out and revoke the refresh cookie
       security: []
       responses: { '204': { description: No Content } }
+  /auth/password/forgot:
+    post:
+      summary: Email a password reset link (always 204, so it never reveals which emails have accounts)
+      security: []
+      responses: { '204': { description: No Content } }
+  /auth/password/reset:
+    post:
+      summary: Set a new password with the emailed one-time token; logs out every device
+      security: []
+      responses: { '204': { description: No Content }, '400': { description: Invalid or expired link } }
+  /auth/email/verify:
+    post:
+      summary: Confirm an email with the emailed token
+      security: []
+      responses: { '204': { description: No Content }, '400': { description: Invalid or expired link } }
   /me:
     get:
-      summary: Your full profile, with lifestyle, deal-breakers and verification
+      summary: Your full profile, with lifestyle, deal-breakers, verification and emailVerified
+      responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
+    delete:
+      summary: Delete your account and everything in it, and end every session
+      responses: { '204': { description: No Content }, '401': { $ref: '#/components/responses/Unauthorized' } }
+  /me/verify-email:
+    post:
+      summary: Send the confirm-your-email link again
       responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
   /me/profile:
     put:

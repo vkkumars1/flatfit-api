@@ -17,6 +17,15 @@ const appUrl = () => env.FRONTEND_ORIGIN[0] ?? 'http://localhost:3000';
 /** Makes a name safe to put inside the email HTML. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** The one look every FlatFit email shares: logo, greeting, a line and a big button. */
+function shell(to: string, line: string, button: string, url: string) {
+  return `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;background:#f4efe6;border:2px solid #111">
+  <h2 style="margin:0 0 12px">flat<span style="color:#ff4d2e">fit</span></h2>
+  <p>Hi ${to},</p><p>${line}</p>
+  <p><a href="${url}" style="display:inline-block;padding:12px 20px;background:#ff4d2e;color:#fff;text-decoration:none;font-weight:bold;border:2px solid #111">${button}</a></p>
+  <p style="color:#666;font-size:12px">You get this email because you have a FlatFit account.</p></div>`;
+}
+
 /** The subject and HTML for each kind of email. Kept in one place so the two emails look the same. */
 export function emailFor(kind: 'like' | 'match', toName: string, fromName: string) {
   const to = esc(toName.split(' ')[0] ?? toName);
@@ -35,11 +44,7 @@ export function emailFor(kind: 'like' | 'match', toName: string, fromName: strin
           'Open the chat',
           '/matches',
         ];
-  const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;background:#f4efe6;border:2px solid #111">
-  <h2 style="margin:0 0 12px">flat<span style="color:#ff4d2e">fit</span></h2>
-  <p>Hi ${to},</p><p>${line}</p>
-  <p><a href="${appUrl()}${path}" style="display:inline-block;padding:12px 20px;background:#ff4d2e;color:#fff;text-decoration:none;font-weight:bold;border:2px solid #111">${button}</a></p>
-  <p style="color:#666;font-size:12px">You get this email because you have a FlatFit account.</p></div>`;
+  const html = shell(to, line, button, `${appUrl()}${path}`);
   return { subject, html };
 }
 
@@ -89,5 +94,32 @@ export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fr
     else logger.info({ kind }, 'email sent');
   } catch (err) {
     logger.warn({ err }, 'email could not be sent');
+  }
+}
+
+/** Subject and HTML for the account emails: confirm your email, or reset your password. */
+export function accountEmailFor(kind: 'verify' | 'reset', toName: string, token: string) {
+  const to = esc(toName.split(' ')[0] ?? toName);
+  const url = `${appUrl()}/account/${kind === 'verify' ? 'verify' : 'reset'}?token=${encodeURIComponent(token)}`;
+  return kind === 'verify'
+    ? { subject: 'Confirm your FlatFit email', html: shell(to, 'Tap the button to confirm this is your email. The link works for 3 days.', 'Confirm my email', url) }
+    : {
+        subject: 'Reset your FlatFit password',
+        html: shell(to, 'Someone asked to reset your FlatFit password. If it was you, tap the button within 30 minutes. If not, ignore this email.', 'Set a new password', url),
+      };
+}
+
+/** Sends a confirm or reset email. Never throws. Returns false when it could not be sent. */
+export async function sendAccountEmail(to: string, kind: 'verify' | 'reset', name: string, token: string): Promise<boolean> {
+  try {
+    if (!env.BREVO_API_KEY && !env.RESEND_API_KEY) return false;
+    if (to.endsWith('@example.com')) return true;
+    const { subject, html } = accountEmailFor(kind, name, token);
+    const { status, reason } = await deliver(to, subject, html);
+    if (status >= 300) logger.warn({ status, reason, kind }, 'account email was not accepted');
+    return status < 300;
+  } catch (err) {
+    logger.warn({ err }, 'account email could not be sent');
+    return false;
   }
 }

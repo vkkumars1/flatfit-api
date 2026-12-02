@@ -58,6 +58,8 @@ model User {
   phone     String   @unique
   email     String?  @unique
   password  String?
+  /// True once the person proved they own the email: clicked our link, reset their password, or used Google.
+  emailVerified Boolean @default(false)
   name      String
   gender    String?
   dob       DateTime?

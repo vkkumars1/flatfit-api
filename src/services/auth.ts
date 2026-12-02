@@ -7,6 +7,8 @@ import { Unauthorized } from '../lib/errors.js';
 import { randomUUID } from 'node:crypto';
 import ms from './ms.js';
 import { env } from '../config/env.js';
+import { revokeSession } from '../lib/sessions.js';
+import { disconnectSession } from '../sockets/index.js';
 
 /**
  * Creates a new access token and refresh token for a user.
@@ -93,4 +95,17 @@ export async function logoutByToken(oldToken: string): Promise<string | null> {
     // Ignore errors on purpose. A bad token on logout is not worth an error.
   }
   return null;
+}
+
+/**
+ * Logs a user out on every device right now: deletes all refresh tokens, blocks every live access token
+ * and closes their sockets. Used after a password reset, a Google takeover fix and account deletion.
+ */
+export async function endAllSessions(userId: string): Promise<void> {
+  const rows = await prisma.refreshToken.findMany({ where: { userId }, select: { family: true } });
+  await prisma.refreshToken.deleteMany({ where: { userId } });
+  for (const sid of new Set(rows.map((r) => r.family).filter((f): f is string => !!f))) {
+    revokeSession(sid);
+    disconnectSession(sid);
+  }
 }

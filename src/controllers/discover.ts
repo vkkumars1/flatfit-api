@@ -7,10 +7,11 @@ import { computeScore, reasons } from '../services/matching.js';
 import { cache, cacheKey } from '../lib/cache.js';
 import { swipeQuota, boostQuota, FREE_DAILY_SWIPES, FREE_DAILY_BOOSTS } from '../lib/limits.js';
 import { isBotPhone } from '../services/bot.js';
+import { isDemoAccount } from '../services/payments.js';
 import { normGender } from '../lib/gender.js';
 import type { Filters } from '../validators/me.js';
 
-// One card in the discover deck. "real" and "joined" are only used for sorting and are removed before sending.
+// One card in the discover deck. "real" and "joined" are only used for sorting; the sent card says demo: true for demo flatmates.
 type Card = Record<string, unknown> & {
   userId: string;
   score: number;
@@ -111,7 +112,8 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           // Shown as a badge on the card, so you know this person already wants to match.
           likedYou: likedMe.has(c.id),
           boostedYou: likedMe.get(c.id) === 'SUPER',
-          real: !isBotPhone(c.phone),
+          // Real = someone who signed up. Bots, seeded sample profiles (no email) and the showcase logins are demo.
+          real: !!c.email && !isBotPhone(c.phone) && !isDemoAccount(c.email),
           joined: c.createdAt.getTime(),
         });
       }
@@ -132,7 +134,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
     const pageSize = 20;
     const all = cached.items;
     const startIdx = cursor ? all.findIndex((x) => x.userId === cursor) + 1 : 0;
-    const page = all.slice(startIdx, startIdx + pageSize).map(({ real: _real, joined: _joined, ...card }) => card);
+    const page = all.slice(startIdx, startIdx + pageSize).map(({ real, joined: _joined, ...card }) => ({ ...card, demo: !real }));
     const nextCursor = startIdx + pageSize < all.length ? (page[page.length - 1]?.userId as string) : null;
     const [quota, boosts] = await Promise.all([swipeQuota(u.id), boostQuota(u.id)]);
     res.json({

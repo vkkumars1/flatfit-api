@@ -40,14 +40,17 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | POST | `/auth/google` | public (Google ID token checked against `GOOGLE_CLIENT_ID`) |
 | POST | `/auth/refresh` | refresh token |
 | POST | `/auth/logout` | refresh or access token |
-| POST | `/auth/refresh` | cookie |
-| POST | `/auth/logout` | bearer |
-| GET | `/me` | bearer |
+| POST | `/auth/password/forgot` | public, always `204` (never says if the email exists) |
+| POST | `/auth/password/reset` | one-time emailed token (dies when the password changes; logs out every device) |
+| POST | `/auth/email/verify` | emailed token (tied to the address) |
+| GET | `/me` | bearer (includes `emailVerified`) |
+| POST | `/me/verify-email` | bearer, resends the confirm link |
+| DELETE | `/me` | bearer, deletes the account and ends every session |
 | PUT | `/me/profile` | bearer |
 | PUT | `/me/lifestyle` | bearer |
 | PUT | `/me/deal-breakers` | bearer |
 | POST | `/me/photos/upload-url` | bearer |
-| GET | `/discover?cursor=&city=&min=&max=` | bearer |
+| GET | `/discover?cursor=&city=&min=&max=` | bearer (cards carry `demo: true` for sample profiles) |
 | POST | `/swipes` | bearer |
 | GET | `/swipes/requests` | bearer |
 | POST | `/swipes/respond` | bearer |
