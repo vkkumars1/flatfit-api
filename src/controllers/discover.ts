@@ -115,22 +115,15 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           joined: c.createdAt.getTime(),
         });
       }
-      // Step 4: real people always come first, the newest sign-up on top, so a friend who just joined is the
-      // first card. Demo flatmates follow, best fit first, and fill the deck when there are few real people.
+      // Step 4: real people always come before demo flatmates. Among real people, someone who boosted or
+      // liked me is first, then the newest sign-up, so a friend who just joined is on top.
+      // Demo flatmates fill the rest of the deck: the ones who boosted or liked me first, then best fit.
       const byFit = (x: Card, y: Card) => y.score - x.score || x.userId.localeCompare(y.userId);
-      const real = items.filter((c) => c.real).sort((x, y) => y.joined - x.joined),
-        demo = items.filter((c) => !c.real).sort(byFit);
-      const mixed: Card[] = [...real, ...demo];
-      // People who boosted me come first, then people who liked me, then everyone else. This is what makes a
-      // boost (or a like) get noticed.
       const rank = (c: Card) => (c.boostedYou ? 0 : c.likedYou ? 1 : 2);
+      const real = items.filter((c) => c.real).sort((x, y) => rank(x) - rank(y) || y.joined - x.joined),
+        demo = items.filter((c) => !c.real).sort((x, y) => rank(x) - rank(y) || byFit(x, y));
       items.length = 0;
-      items.push(
-        ...mixed
-          .map((c, i) => ({ c, i }))
-          .sort((x, y) => rank(x.c) - rank(y.c) || x.i - y.i)
-          .map((x) => x.c),
-      );
+      items.push(...real, ...demo);
       cached = { items, filters, myCity: me.profile!.city ?? null, myGender: normGender(me.gender) };
       cache.set(key, cached);
     }
