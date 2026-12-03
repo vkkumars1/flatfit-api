@@ -177,9 +177,9 @@ export async function postUploadUrl(req: Request, res: Response, next: NextFunct
 export async function putFilters(req: Request, res: Response, next: NextFunction) {
   try {
     const u = (req as any).user;
-    const profile = await prisma.profile.findUnique({ where: { userId: u.id }, select: { userId: true } });
-    if (!profile) throw BadRequest('Finish your profile before setting filters');
-    await prisma.profile.update({ where: { userId: u.id }, data: { filters: req.body } });
+    // One write instead of read-then-write: updateMany matches 0 rows when there is no profile yet.
+    const { count } = await prisma.profile.updateMany({ where: { userId: u.id }, data: { filters: req.body } });
+    if (!count) throw BadRequest('Finish your profile before setting filters');
     invalidateDiscover(u.id);
     res.json({ filters: req.body });
   } catch (e) {

@@ -72,6 +72,13 @@ sequenceDiagram
 
 **Loaders.** Every button that waits on the server shows a small spinning ring and a "doing it" label: Create account, Log in, Forgot password, Pay, Apply filters, Accept or Decline a request, Block, Unblock, Report, Delete account, Send confirm link, onboarding Next, and Turn on notifications. The button is disabled while it waits, so a double tap cannot send twice.
 
+**Feels instant on a phone.**
+- **Chat:** your message appears the moment you tap send (marked "Sending…", then "Sent"). The box clears at once so you can keep typing. If it fails, the bubble is removed and your text comes back.
+- **Match requests:** only the button you tapped spins. Decline is instant: the card goes away and the answer is sent in the background.
+- **Filters:** one database write, the drawer closes right away, the new deck loads behind it, and the choice is saved on the server so it survives a refresh.
+- **Bottom bar:** pinned to the bottom on every phone. A cream strip under it covers the gap that iPhone Safari's floating toolbar leaves, so cards never show through.
+- **Fewer requests:** the Matches badge and the Matches page share one cached request, and a burst of chat events triggers one refetch, not many.
+
 **Why no auto login after sign up?** It confirms to the person that the account was made, makes them type the password once more (catches typos early), and keeps one single place, the log in, where every session starts.
 
 ## Install app and notifications (how it works)
@@ -99,9 +106,12 @@ flowchart TD
   B -->|Android or Chrome| C[Browser fires 'beforeinstallprompt']
   C --> D[We show our banner with the logo]
   D -->|taps Install app| E[Browser's real install dialog]
-  B -->|iPhone Safari| F[We show: tap Share, then Add to Home Screen]
+  B -->|iPhone, Samsung, in-app browsers| F[Same banner; Install app opens the exact taps for that phone]
+  F -->|iPhone| F1[Share, then Add to Home Screen, then Add]
+  F -->|Android| F2[Menu ⋮, then Install app / Add to Home screen]
   E --> G[FlatFit icon on the home screen, opens full screen]
-  F --> G
+  F1 --> G
+  F2 --> G
   D -->|closes it| H[Hidden for 3 days]
 ```
 
@@ -150,6 +160,7 @@ sequenceDiagram
 - **What is VAPID?** A key pair that proves the notification really comes from our server. The browser gets the public key; only our server has the private key.
 - **Why a service worker?** Notifications must show when the app is closed. Only a service worker runs in the background.
 - **iPhone?** Works on iOS 16.4+, but only after the app is added to the Home Screen. That is an Apple rule.
+- **Why can't the iPhone button install it directly?** Apple does not let any website start an install. So on iPhone (and on Android browsers that do not offer it, like Samsung Internet) the **Install app** button opens step-by-step taps instead. The home screen icon comes from an `apple-touch-icon` (180px), so it shows the FlatFit logo, not a screenshot.
 - **How do you avoid spam?** Quiet periods, messages only when you're away, one nudge a day, and never at night.
 
 Full project README: https://github.com/vkkumars1/flatfit

@@ -139,9 +139,10 @@ export async function listMessages(req: Request, res: Response, next: NextFuncti
 export async function postMessage(req: Request, res: Response, next: NextFunction) {
   try {
     const u = (req as any).user;
-    const match = await assertMember(req.params.id!, u.id);
+    // The two checks don't depend on each other, so they run at the same time (one database wait, not two).
+    const [match, blocked] = await Promise.all([assertMember(req.params.id!, u.id), blockedIds(u.id)]);
     const otherId = match.userA === u.id ? match.userB : match.userA;
-    if ((await blockedIds(u.id)).has(otherId)) throw Forbidden('You can’t message this person');
+    if (blocked.has(otherId)) throw Forbidden('You can’t message this person');
     const text = stripHtml(String((req.body as any).text)).slice(0, 1000);
     const msg = await prisma.message.create({ data: { matchId: match.id, senderId: u.id, text } });
     emitMessage(otherId, msg);
