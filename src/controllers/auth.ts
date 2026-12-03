@@ -88,7 +88,7 @@ export async function postLogout(req: Request, res: Response, next: NextFunction
 
 /**
  * POST /auth/email/signup: signs up with email and password.
- * This only uses our own database, with no Firebase. It returns the same tokens and cookie as the other logins.
+ * This only uses our own database, with no Firebase. It creates the account but does not sign in.
  * The phone column is required and unique, so we store "email:<address>" there.
  */
 export async function postEmailSignup(req: Request, res: Response, next: NextFunction) {
@@ -109,14 +109,8 @@ export async function postEmailSignup(req: Request, res: Response, next: NextFun
       },
     });
     void sendVerifyEmail(user);
-    const { access, refresh } = await issueTokens(user.id);
-    res.cookie('rt', refresh, cookieOpts());
-    res.json({
-      accessToken: access,
-      refreshToken: refresh,
-      user: { id: user.id, name: user.name, role: user.role, plan: user.plan },
-      isNewUser: true,
-    });
+    // No session yet: the app shows "Signed up" and asks the person to sign in with what they just typed.
+    res.status(201).json({ user: { id: user.id, name: user.name }, isNewUser: true });
   } catch (e) {
     next(e);
   }
@@ -135,17 +129,24 @@ export async function postEmailSignin(req: Request, res: Response, next: NextFun
     if (!user || !user.password) throw Unauthorized('Invalid email or password');
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) throw Unauthorized('Invalid email or password');
+    const isNewUser = await markLogin(user);
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
     res.json({
       accessToken: access,
       refreshToken: refresh,
       user: { id: user.id, name: user.name, role: user.role, plan: user.plan },
-      isNewUser: false,
+      isNewUser,
     });
   } catch (e) {
     next(e);
   }
+}
+
+/** Saves this sign in. Returns true when it is the person's first one (they get "You're in", not "Welcome back"). */
+async function markLogin(user: { id: string; lastLoginAt: Date | null }) {
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  return !user.lastLoginAt;
 }
 
 // Google's token checker. It downloads and caches Google's public keys.
@@ -184,7 +185,7 @@ export async function postGoogleSignin(req: Request, res: Response, next: NextFu
     let user =
       (await prisma.user.findUnique({ where: { phone: googlePhone } })) ??
       (await prisma.user.findUnique({ where: { email } }));
-    const isNewUser = !user;
+    let isNewUser = !user;
     if (!user) {
       user = await prisma.user.create({
         data: { phone: googlePhone, email, name, gender: 'unspecified', dob: new Date('2000-01-01'), emailVerified: true },
@@ -196,6 +197,7 @@ export async function postGoogleSignin(req: Request, res: Response, next: NextFu
       await endAllSessions(user.id);
       user = await prisma.user.update({ where: { id: user.id }, data: { password: null, emailVerified: true } });
     }
+    isNewUser = (await markLogin(user)) || isNewUser;
     const { access, refresh } = await issueTokens(user.id);
     res.cookie('rt', refresh, cookieOpts());
     res.json({

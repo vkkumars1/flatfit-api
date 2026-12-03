@@ -32,6 +32,48 @@ See `.env.example` for the full list. Required vs optional is documented there.
 ## Phone notifications
 Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (make them once with `npx web-push generate-vapid-keys`). Without them, notifications are simply off.
 
+## Sign up, log in and greetings
+
+**One line for an interview:** "Sign up only creates the account. The person then logs in, and the server tells the app if this is their first ever login, so a new user sees *You're in* and a returning user sees *Welcome back*, both with a time of day greeting."
+
+| Step | What the person sees | What happens behind it |
+|---|---|---|
+| 1. Sign up | Name, email, password, then **Create account** (button shows a spinner) | `POST /auth/email/signup` saves the account. No tokens, no session. A confirm email link is sent. |
+| 2. Popup | **Signed up successfully** with a **Sign in** button | Nothing is stored in the browser yet. |
+| 3. Sign in | The log in form, email already filled. Spinner on **Log in** | `POST /auth/email/signin` checks the password and returns tokens plus `isNewUser`. |
+| 4a. First login | "Good morning · a new chapter. **You're in, Asha.**" | `lastLoginAt` was empty, so `isNewUser = true`. It is saved now. |
+| 4b. Every later login | "Good evening · good to see you again. **Welcome back, Asha.**" | `lastLoginAt` already had a date, so `isNewUser = false`. |
+
+```mermaid
+sequenceDiagram
+    actor U as Person
+    participant W as Website (Next.js)
+    participant A as API (Express)
+    participant D as Database
+    U->>W: Fill sign up form, tap Create account
+    W->>A: POST /auth/email/signup
+    A->>D: Create user (lastLoginAt = empty)
+    A-->>W: 201 user only, no tokens
+    W-->>U: Popup "Signed up successfully" + Sign in button
+    U->>W: Tap Sign in, type password, tap Log in
+    W->>A: POST /auth/email/signin
+    A->>D: Read lastLoginAt, then set it to now
+    A-->>W: tokens + isNewUser (true if lastLoginAt was empty)
+    alt first login
+        W-->>U: "Good morning! You're in, Asha."
+    else returned
+        W-->>U: "Good evening! Welcome back, Asha."
+    end
+```
+
+**Google works the same way:** a brand new Google account, or an account that never logged in before, gets *You're in*. Everyone else gets *Welcome back*.
+
+**The log in card itself never says "Welcome back".** It says "Log in to Flatfit", because we do not know who you are until the password is checked.
+
+**Loaders.** Every button that waits on the server shows a small spinning ring and a "doing it" label: Create account, Log in, Forgot password, Pay, Apply filters, Accept or Decline a request, Block, Unblock, Report, Delete account, Send confirm link, onboarding Next, and Turn on notifications. The button is disabled while it waits, so a double tap cannot send twice.
+
+**Why no auto login after sign up?** It confirms to the person that the account was made, makes them type the password once more (catches typos early), and keeps one single place, the log in, where every session starts.
+
 ## Install app and notifications (how it works)
 
 FlatFit is a **PWA (Progressive Web App)**: the same website can be installed on a phone like an app, and it can send notifications like Zomato or Swiggy. No Play Store or App Store needed.

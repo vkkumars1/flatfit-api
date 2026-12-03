@@ -11,7 +11,7 @@ You can browse the live docs at `/docs` on the running server (Swagger UI). The 
 
 Login uses an email and password. Here is the flow:
 
-1. `POST /auth/email/signup { email, password, name? }` or `POST /auth/email/signin { email, password }` returns `{ accessToken, refreshToken, user }`. It also sets an httpOnly refresh cookie on the `/auth` path.
+1. `POST /auth/email/signup { email, password, name? }` creates the account and returns `201 { user, isNewUser: true }` with **no tokens**: the person must sign in next. `POST /auth/email/signin { email, password }` (or `POST /auth/google`) returns `{ accessToken, refreshToken, user, isNewUser }` and sets an httpOnly refresh cookie on the `/auth` path. `isNewUser` is `true` only on the person's first ever sign in, so the app says "You're in" the first time and "Welcome back" after that.
 2. Send `Authorization: Bearer <accessToken>` with every protected request. Every route that returns or changes data needs this. The only routes that work without it are sign up, sign in, refresh, logout, `/health` and the Razorpay webhook (which is checked by its signature instead).
 3. The access token lasts 15 minutes. When it runs out, call `POST /auth/refresh` (it reads the cookie, or `{ refreshToken }` in the body) to get a new pair. Each refresh gives you a new refresh token. If an old refresh token is used again, the whole token family is revoked.
 4. `POST /auth/logout` ends the session everywhere at once: it deletes the session's refresh tokens, makes its access tokens stop working immediately (even before they expire), disconnects its live sockets, and clears the cookie. It returns `204`.
@@ -35,7 +35,7 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/health` | public |
-| POST | `/auth/email/signup` | public |
+| POST | `/auth/email/signup` | public, creates the account only (no session) |
 | POST | `/auth/email/signin` | public |
 | POST | `/auth/google` | public (Google ID token checked against `GOOGLE_CLIENT_ID`) |
 | POST | `/auth/refresh` | refresh token |

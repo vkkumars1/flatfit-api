@@ -60,6 +60,8 @@ model User {
   password  String?
   /// True once the person proved they own the email: clicked our link, reset their password, or used Google.
   emailVerified Boolean @default(false)
+  /// Last successful sign in. Null until the first one, so the app can greet a new user differently.
+  lastLoginAt DateTime?
   name      String
   gender    String?
   dob       DateTime?
