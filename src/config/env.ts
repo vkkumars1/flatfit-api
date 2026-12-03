@@ -74,6 +74,9 @@ const EnvSchema = z.object({
   // Accounts that always pay with the test keys, even when live keys are set (comma list of emails).
   // The eight demo accounts from the README are always on this list.
   TEST_PAYMENT_USERS: z.string().optional().default(''),
+  // Web push (phone notifications). Make a pair once with: npx web-push generate-vapid-keys
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
 
   // Firebase keys are optional. Without them, phone login through Firebase is turned off.
   FIREBASE_PROJECT_ID: z.string().optional().default(''),

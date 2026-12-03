@@ -8,6 +8,7 @@ import { env } from './config/env.js';
 import { buildApp } from './app.js';
 import { logger } from './lib/logger.js';
 import { attachSockets } from './sockets/index.js';
+import { startNudges } from './services/push.js';
 
 // Build the Express app and wrap it in a plain HTTP server, so Socket.IO can share the same port.
 const app = buildApp();
@@ -21,6 +22,8 @@ const io = new IOServer(http, {
 });
 // Add the realtime chat events.
 attachSockets(io);
+// Friendly daily notifications for people who turned them on.
+startNudges();
 
 const server = http.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, 'FlatFit API listening');

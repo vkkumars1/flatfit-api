@@ -1,5 +1,6 @@
 // Request handlers for matches: the match list, compatibility details and chat messages.
 
+import { pushMessage } from '../services/push.js';
 import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { computeScore, reasons } from '../services/matching.js';
@@ -144,6 +145,7 @@ export async function postMessage(req: Request, res: Response, next: NextFunctio
     const text = stripHtml(String((req.body as any).text)).slice(0, 1000);
     const msg = await prisma.message.create({ data: { matchId: match.id, senderId: u.id, text } });
     emitMessage(otherId, msg);
+    void pushMessage(otherId, u.id, text);
     void maybeBotReply(match.id, otherId, u.id, text);
     res.json(msg);
   } catch (e) {

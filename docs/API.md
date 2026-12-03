@@ -46,6 +46,9 @@ Every list endpoint returns `{ items, nextCursor }`. Treat `cursor` as an opaque
 | GET | `/me` | bearer (includes `emailVerified`) |
 | POST | `/me/verify-email` | bearer, resends the confirm link |
 | DELETE | `/me` | bearer, deletes the account and ends every session |
+| GET | `/push/key` | bearer, the public key for phone notifications (null when off) |
+| POST | `/push/subscribe` | bearer, saves this device for notifications |
+| POST | `/push/unsubscribe` | bearer |
 | PUT | `/me/profile` | bearer |
 | PUT | `/me/lifestyle` | bearer |
 | PUT | `/me/deal-breakers` | bearer |

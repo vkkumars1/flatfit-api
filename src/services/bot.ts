@@ -874,6 +874,7 @@ async function say(matchId: string, botId: string, toUserId: string, lines: stri
       clearInterval(tick);
       const msg = await prisma.message.create({ data: { matchId, senderId: botId, text } });
       emitMessage(toUserId, msg);
+      void import('./push.js').then((m) => m.pushMessage(toUserId, botId, text));
       await new Promise((r) => setTimeout(r, 500));
     }
   } catch (err) {

@@ -14,6 +14,7 @@ describe('auth enforcement', () => {
     '/discover',
     '/swipes/requests',
     '/payments/mode',
+    '/push/key',
     '/matches',
     '/matches/abc/messages',
     '/matches/abc/compatibility',
@@ -42,6 +43,7 @@ describe('auth enforcement', () => {
     ['/me/photos/upload-url', { fileType: 'image/png', fileSize: 10, purpose: 'profile' }],
     ['/swipes/respond', { fromUserId: 'x', accept: true }],
     ['/me/verify-email', {}],
+    ['/push/subscribe', { endpoint: 'https://x.example/1', keys: { p256dh: 'aaaaaaaaaaaa', auth: 'bbbbbbbbbb' } }],
   ];
   for (const [path, body] of protectedPosts) {
     it(`401 on POST ${path} without token`, async () => {

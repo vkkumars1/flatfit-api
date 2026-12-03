@@ -28,6 +28,7 @@ import { listingsRouter } from './routes/listings.js';
 import { safetyRouter } from './routes/safety.js';
 import { adminRouter } from './routes/admin.js';
 import { paymentsRouter } from './routes/payments.js';
+import { pushRouter } from './routes/push.js';
 
 /**
  * Creates the Express app with all middleware and routes, in order.
@@ -85,6 +86,7 @@ export function buildApp() {
 
   // Step 5: protected routes. requireAuth is added where each router is mounted (Security Checklist #2).
   app.use('/me', requireAuth, meRouter);
+  app.use('/push', requireAuth, pushRouter);
   app.use('/discover', requireAuth, discoverRouter);
   app.use('/swipes', requireAuth, swipesRouter);
   app.use('/matches', requireAuth, matchesRouter);

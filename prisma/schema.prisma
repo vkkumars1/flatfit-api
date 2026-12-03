@@ -90,6 +90,7 @@ model User {
   blocksAgainst Block[]  @relation("BlockBlocked")
   payments      Payment[]
   refreshTokens RefreshToken[]
+  pushSubs      PushSub[]
 }
 
 model Profile {
@@ -289,6 +290,21 @@ model RefreshToken {
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// One browser or phone that agreed to get notifications. Deleted when the browser unsubscribes.
+model PushSub {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  /// When we last sent a friendly "come back" nudge, so it is at most one a day.
+  nudgedAt   DateTime?
+  createdAt  DateTime @default(now())
 
   @@index([userId])
 }

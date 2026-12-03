@@ -78,6 +78,12 @@ export function emitMessage(toUserId: string, message: any): void {
   ioRef.to(`user:${toUserId}`).emit('message', message);
 }
 
+/** True when the user has the app open right now (a live socket). */
+export async function isOnline(userId: string): Promise<boolean> {
+  if (!ioRef) return false;
+  return (await ioRef.in(`user:${userId}`).fetchSockets()).length > 0;
+}
+
 /** Tells both users that they just matched. */
 export function emitMatchEvent(aUserId: string, bUserId: string, matchId: string): void {
   if (!ioRef) return;

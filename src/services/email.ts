@@ -5,6 +5,7 @@ import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
 import { isBotPhone } from './bot.js';
+import { pushTo, pushFor } from './push.js';
 
 // At most one email of each kind per person every 10 minutes, so a busy day does not flood an inbox.
 // ponytail: kept in memory, so it resets on restart; move to the database if the app runs on many servers.
@@ -79,7 +80,6 @@ async function deliver(to: string, subject: string, html: string): Promise<{ sta
  */
 export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fromName: string): Promise<void> {
   try {
-    if (!env.BREVO_API_KEY && !env.RESEND_API_KEY) return;
     const to = await prisma.user.findUnique({
       where: { id: toUserId },
       select: { email: true, name: true, phone: true },
@@ -88,6 +88,9 @@ export async function notifyByEmail(toUserId: string, kind: 'like' | 'match', fr
     const key = `${kind}:${toUserId}`;
     if (Date.now() - (lastSent.get(key) ?? 0) < QUIET_MS) return;
     lastSent.set(key, Date.now());
+    // The phone notification goes out with the email (same 10 minute quiet period).
+    void pushTo(toUserId, pushFor(kind, fromName));
+    if (!env.BREVO_API_KEY && !env.RESEND_API_KEY) return;
     const { subject, html } = emailFor(kind, to.name, fromName);
     const { status, reason } = await deliver(to.email, subject, html);
     if (status >= 300) logger.warn({ status, reason, kind }, 'email was not accepted');
